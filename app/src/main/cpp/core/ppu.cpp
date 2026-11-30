@@ -48,7 +48,6 @@ void Ppu::fillTestPattern() {
             for (uint32_t (&slot)[160 * 144] : frameBuffers_) {
                 slot[y * 160 + x] = color;
             }
-            displayBuffer_[y * 160 + x] = color;
         }
     }
 }
@@ -157,7 +156,10 @@ bool Ppu::step(int cycles) {
                     if (mmu_ != nullptr) mmu_->requestInterrupt(0);
 
                     // VBlank: el frame acaba de completarse.
-                    memcpy(displayBuffer_, drawBuffer_, sizeof(displayBuffer_));
+                    // D-VID-1 (020 slice 3): sin copia a displayBuffer_.
+                    // El frame completo YA ESTÁ en el slot de dibujo; el
+                    // swap de abajo lo publica como presentIndex_ y el
+                    // hilo GL lo lee ahí, estable, hasta el próximo VBlank.
 
                     // spec 015 D-25: la foto de OAM se toma al pintar la
                     // scanline 0 (renderScanline), justo los bytes con los que

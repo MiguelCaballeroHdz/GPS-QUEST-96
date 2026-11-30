@@ -79,12 +79,26 @@ public:
     uint8_t getWindowLine() const { return windowLine_; }
 
     /**
-     * Obtiene el buffer de pÃ­xeles del frame de PRESENTACIÃ“N (completo).
-     * Mantiene una direcciÃ³n de memoria fija (displayBuffer_) para DirectByteBuffer
-     * que solo se actualiza en VBlank de forma atÃ³mica.
+     * Obtiene el buffer de píxeles del frame de PRESENTACIÓN (completo).
+     * Devuelve el slot del triple búfer marcado por presentIndex_ (spec 020
+     * slice 3, D-VID-1): el hilo GL lee SIEMPRE un frame completo y estable,
+     * nunca el slot de dibujo en curso ni una copia única que el hilo de
+     * emulación sobrescribe en VBlank. El puntero CAMBIA en cada VBlank:
+     * quien lo sube a textura (getFrameBufferDirect) debe pedirlo de nuevo
+     * en cada frame, no guardarlo entre frames.
      */
     const uint32_t* getFrameBuffer() const {
-        return displayBuffer_;
+        return frameBuffers_[presentIndex_.load(std::memory_order_acquire)];
+    }
+
+    /**
+     * Arnés de host: índice del slot de presentación (spec 020 slice 3).
+     * Los checks verifican que rota entre los 3 slots y que nunca coincide
+     * con el slot de dibujo. El hilo GL/JNI no necesita leerlo: el puntero
+     * de getFrameBuffer() ya es el slot presentado.
+     */
+    int getPresentIndex() const {
+        return presentIndex_.load(std::memory_order_acquire);
     }
 
     /**
@@ -245,16 +259,18 @@ private:
     // Estado del emulador (spec 016, slice 2)
     EmulatorState emulatorState_ = EmulatorState::BOOT;
 
-    // Anillo de doble bÃºfer (spec 011 RF-01): la PPU pinta solo en el slot
+    // Anillo de triple búfer (spec 011 RF-01): la PPU pinta solo en el slot
     // apuntado por drawBuffer_/drawIndex_; el hilo GL (uploadPpuTexture via
-    // JNI) lee el slot marcado por presentIndex_. El swap ocurre SOLO en
-    // VBlank (frame completo). Tres slots fijos: con dos, el slot reciclado
-    // podrÃ­a seguir subiÃ©ndose por el hilo GL en la microventana previa al
-    // redibujo (~1 ms); con tres, cada slot queda >=2 frames sin escribir
-    // tras presentarse y la carrera desaparece sin locks. Cero allocations
-    // por frame (por fuera del keep copy-cero del swap de punteros).
+    // JNI) lee el slot marcado por presentIndex_ (spec 020 slice 3, D-VID-1:
+    // antes leía displayBuffer_, una copia única que VBlank sobrescribía
+    // mientras GL la subía: medio frame viejo y medio nuevo). El swap
+    // ocurre SOLO en VBlank (frame completo). Tres slots fijos: con dos, el
+    // slot reciclado podría seguir subiéndose por el hilo GL en la
+    // microventana previa al redibujo (~1 ms); con tres, cada slot queda
+    // >=2 frames sin escribir tras presentarse y la carrera desaparece sin
+    // locks. Cero allocations por frame (por fuera del keep copy-cero del
+    // swap de punteros).
     uint32_t frameBuffers_[3][160 * 144];
-    uint32_t displayBuffer_[160 * 144];
     // Ãndice del slot de presentaciÃ³n (leÃ­do por el hilo GL via JNI).
     std::atomic<int> presentIndex_;
     // Ãndice del slot de dibujo (solo hilo de emulaciÃ³n).

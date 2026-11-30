@@ -326,10 +326,19 @@ la emu pierde deuda y la APU deja de producir). El gate POCO del slice
    (deltas, retrocesos, intervalo de log). Gate POCO pendiente: 5 min de
    juego sin cortes (silencedetect sin rachas regulares) y AUD012 con
    underruns en 0.
-3. **Slice 3 — Video: publicar por triple búfer + vsync.** D-VID-1
-   (GL lee el slot de `presentIndex_`), D-VID-2 (Choreographer o señal
-   de frame listo; sacar `refreshAtlasSnapshot()` del tick de emulación).
-   Gate POCO: frames completos, sin mitades, FPS estable 59,7.
+3. **Slice 3 — Video: publicar por triple búfer + vsync (HECHO lun 30 nov,
+   sesión 06:00).** D-VID-1 (`getFrameBuffer()` devuelve el slot de
+   `presentIndex_`, sin copia por `displayBuffer_`, que se retira; el
+   `DirectByteBuffer` se pide de nuevo en cada frame) y D-VID-2
+   (`RENDERMODE_WHEN_DIRTY` + `Choreographer` — un render por vsync, sin
+   throttle manual; `refreshAtlasSnapshot()` fuera del tick de emulación,
+   a su propio hilo `AtlasWorker` cada 500 ms). Host tests:
+   `test_cgb_ppu` 51 -> 71 comprobaciones (el present rota entre los 3
+   slots, nunca es el draw, y el frame presentado es estable mientras se
+   dibuja el siguiente), suite C++ 193 -> 213, 0 fallos; Java sin cambios
+   de host tests; `javac` contra `android.jar` sin errores nuevos (los 100
+   son dependencias que faltan: Material, androidx, `R` generado).
+   Gate POCO pendiente: frames completos, sin mitades, FPS estable 59,7.
 4. **Slice 4 — Timing fino CPU/PPU.** D-TIM-1 (EI con retardo), D-TIM-2
    (modo 3 variable), D-TIM-3 (TIMA por flanco de DIV). Host tests nuevos
    en `test_lr35902`/`test_timing`. Gate POCO: juegos que sondean STAT y
