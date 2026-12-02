@@ -79,6 +79,24 @@ video del gate POCO del 20 nov. Suite C++: 180 comprobaciones, 0 fallos
   `javac` contra `android.jar` sin errores nuevos. Gate POCO pendiente:
   frames completos sin mitades, FPS estable 59,7. Siguiente: slice 4
   (timing fino CPU/PPU); luego la spec 019.
+- **Slice 4 — Timing fino CPU/PPU (mié 2 dic 06:00, rama
+  `020-slice-4-timing`, PR hacia `020-slice-3-video`).** Con este slice
+  la capa 1 (emulación) queda cerrada en host: los 4 slices de la 020
+  están hechos y verificados, solo quedan los gates POCO. D-TIM-1: EI
+  con retardo de una instrucción (`imePending_`, consumido al empezar el
+  step siguiente; DI lo cancela, RETI sigue inmediato). D-TIM-2: modo 3
+  variable 172-289 según SCX % 8, ventana +6 y 6-11 por sprite
+  (fórmula de Pan Docs), con modo 0 = 376 - modo 3 (la línea sigue en
+  456 ciclos, el frame en 70224). D-TIM-3: TIMA por flanco de bajada de
+  DIV (contador libre de 16 bits, bit según TAC, con glitches de
+  escritura en TAC y DIV). Host: `test_lr35902` 23 -> 51 comprobaciones,
+  `test_timing` 19 -> 33, suite C++ **255 comprobaciones, 0 fallos**;
+  Java sin cambios; `native_bridge.cpp` `g++ -fsyntax-only` solo los 2
+  errores preexistentes del stub Renderer. Gate POCO pendiente: juegos
+  que sondean STAT y timers se comportan como hardware. Siguiente:
+  spec 019 (GPS = avance, pathfinding, auto-desatorar, botón Desatorar,
+  Modo Seguro, contrato de modo blindado), luego 005 (bloqueada por
+  volcado POCO), 008 y 007.
 
 ## Estado vivo
 Resumen de `memory/archivo/estado_actual-2026-11.md` + `tasks-2026-11.md`. Solo lo que sigue abierto.

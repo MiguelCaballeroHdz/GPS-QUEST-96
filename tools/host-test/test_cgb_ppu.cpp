@@ -53,7 +53,12 @@ static void setupDmg(Mmu& m, Ppu& ppu, uint8_t lcdc) {
 /** Avanza desde el inicio de la línea 0 (modo 2) y la renderiza. */
 static void renderLine0(Ppu& ppu) {
     ppu.step(80);  // OAM search -> pixel transfer
-    ppu.step(172); // pixel transfer -> HBlank (renderiza la línea)
+    // Modo 3 variable (020 slice 4, D-TIM-2): 172-289 según SCX, ventana
+    // y sprites de la línea; avanzar de 1 en 1 hasta el HBlank, sin
+    // suponer 172, y sin dejar resto en el contador del modo 0.
+    for (int i = 0; i < 400 && ppu.getMode() == 3; i++) {
+        ppu.step(1);
+    }
 }
 
 /** Avanza hasta entrar en `mode` (con guarda para no colgar el test). */

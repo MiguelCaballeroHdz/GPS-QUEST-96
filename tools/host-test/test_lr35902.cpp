@@ -47,6 +47,18 @@ static bool makeRom(const std::string& path) {
     rom[0x300] = 0x10;             // STOP
     rom[0x301] = 0x00;
 
+    // D-TIM-1 (020 slice 4): EI con retardo de una instrucción.
+    rom[0x400] = 0xFB;             // EI
+    rom[0x401] = 0x00;             // NOP (aquí se sirve la IRQ)
+    rom[0x402] = 0x00;             // NOP
+    rom[0x410] = 0xFB;             // EI
+    rom[0x411] = 0xF3;             // DI (cancela el EI pendiente)
+    rom[0x412] = 0x00;             // NOP (sin IRQ: IME sigue off)
+    rom[0x420] = 0xFB;             // EI
+    rom[0x421] = 0xFB;             // EI (el retardo del primero expira aquí)
+    rom[0x422] = 0x00;             // NOP
+    rom[0x430] = 0xD9;             // RETI (IME inmediato)
+
     uint8_t chk = 0;
     for (int i = 0x134; i <= 0x14C; i++) {
         chk = static_cast<uint8_t>(chk - rom[i] - 1);
@@ -149,6 +161,105 @@ int main(int argc, char** argv) {
         cpu.step(); // NOPs: 128 x 4 = 512 CPU-cycles = 256 ticks SYSCLK
     }
     CHECK(mmu.read(0xFF04) == 1);
+
+    // --- D-TIM-1: EI activa IME tras la SIGUIENTE instrucción (020 slice 4) ---
+    // (a) EI; NOP con IRQ pendiente: el EI no sirve la IRQ en su step.
+    cpu.setPC(0x0400);
+    mmu.write(0xFF0F, 0x01); // IF: VBlank pendiente
+    mmu.write(0xFFFF, 0x01); // IE: VBlank
+    cycles = cpu.step(); // EI
+    CHECK(cycles == 4); // sin IRQ: IME aún no activo
+    CHECK(cpu.getPC() == 0x0401);
+    cycles = cpu.step(); // NOP: aquí SÍ se sirve la IRQ
+    CHECK(cycles == 24); // 4 + 20 de la IRQ
+    CHECK(cpu.getPC() == 0x0040);
+    CHECK((mmu.read(0xFF0F) & 0x01) == 0); // IF limpio tras servirla
+
+    // (b) EI; DI: el DI cancela el EI pendiente, IME nunca se activa.
+    cpu.setPC(0x0410);
+    mmu.write(0xFF0F, 0x01);
+    mmu.write(0xFFFF, 0x01);
+    cycles = cpu.step(); // EI
+    CHECK(cycles == 4);
+    CHECK(cpu.getPC() == 0x0411);
+    cycles = cpu.step(); // DI
+    CHECK(cycles == 4);
+    CHECK(cpu.getPC() == 0x0412);
+    cycles = cpu.step(); // NOP: sin IRQ, IME sigue off
+    CHECK(cycles == 4);
+    CHECK(cpu.getPC() == 0x0413);
+    CHECK((mmu.read(0xFF0F) & 0x01) != 0); // la IRQ sigue pendiente
+
+    // (c) EI; EI: el retardo del primer EI expira con el segundo EI, así
+    // que la IRQ se sirve justo tras el segundo EI (hardware: el EI
+    // habilita IME tras la instrucción siguiente, y esa es el segundo EI).
+    cpu.setPC(0x0420);
+    mmu.write(0xFF0F, 0x01);
+    mmu.write(0xFFFF, 0x01);
+    cycles = cpu.step(); // EI#1
+    CHECK(cycles == 4);
+    CHECK(cpu.getPC() == 0x0421);
+    cycles = cpu.step(); // EI#2: IME ya activo por el retardo del primero
+    CHECK(cycles == 24);
+    CHECK(cpu.getPC() == 0x0040);
+
+    // (d) RETI habilita IME de inmediato: la IRQ se sirve en el mismo step.
+    cpu.setPC(0x0430);
+    cpu.setSP(0xC000);
+    mmu.write(0xC000, 0x00); // retorno 0x0500 (lo)
+    mmu.write(0xC001, 0x05); // retorno 0x0500 (hi)
+    mmu.write(0xFF0F, 0x01);
+    mmu.write(0xFFFF, 0x01);
+    cycles = cpu.step(); // RETI + IRQ
+    CHECK(cycles == 36); // 16 + 20 de la IRQ
+    CHECK(cpu.getPC() == 0x0040);
+
+    // --- D-TIM-3: TIMA por flanco de bajada de DIV (020 slice 4) ---
+    // (a) Fase: el incremento cae al cruzar el flanco, no a los N ciclos
+    //     desde el encendido. Contador en 512 (bit 9 = 1) + TAC 4096 Hz:
+    //     TIMA sube al llegar a 1024.
+    mmu.write(0xFF07, 0x00); // TAC off
+    mmu.write(0xFF04, 0x00); // reset DIV
+    mmu.updateTimers(512);
+    CHECK(mmu.read(0xFF04) == 2); // DIV = 512>>8
+    mmu.write(0xFF07, 0x04); // TAC: enable + 4096 Hz (bit 9)
+    mmu.write(0xFF05, 0x00); // TIMA
+    mmu.updateTimers(511); // 512->1023: bit 9 sigue a 1
+    CHECK(mmu.read(0xFF05) == 0);
+    mmu.updateTimers(1);   // 1024: flanco de bajada -> +1
+    CHECK(mmu.read(0xFF05) == 1);
+
+    // (b) Glitch de escritura en TAC: apagar con el bit a 1 suma a TIMA.
+    mmu.write(0xFF07, 0x05); // enable + 262144 Hz (bit 3)
+    mmu.write(0xFF05, 0x00);
+    mmu.write(0xFF04, 0x00);  // contador 0 (señal 0: sin flanco)
+    mmu.updateTimers(8);      // contador 8: bit 3 a 1, sin flanco de bajada
+    CHECK(mmu.read(0xFF05) == 0);
+    mmu.write(0xFF07, 0x00);  // apagar: la señal cae 1->0 -> +1
+    CHECK(mmu.read(0xFF05) == 1);
+
+    // (c) Glitch de escritura en DIV: resetear con el bit a 1 suma a TIMA.
+    mmu.write(0xFF07, 0x05); // enable + bit 3 (contador 8: bit 3 a 1)
+    mmu.write(0xFF05, 0x00);
+    mmu.write(0xFF04, 0x00); // reset: la señal cae 1->0 -> +1
+    CHECK(mmu.read(0xFF05) == 1);
+    CHECK(mmu.read(0xFF04) == 0);
+
+    // (d) Overflow: TIMA 0xFF -> TMA + IRQ de timer.
+    mmu.write(0xFF07, 0x05);
+    mmu.write(0xFF05, 0xFF);
+    mmu.write(0xFF06, 0xAB); // TMA
+    mmu.write(0xFF0F, 0x00); // IF limpio
+    mmu.write(0xFF04, 0x00); // contador 0 (señal 0: sin flanco)
+    mmu.updateTimers(16);    // flanco de bajada en 16 -> overflow
+    CHECK(mmu.read(0xFF05) == 0xAB);
+    CHECK((mmu.read(0xFF0F) & 0x04) != 0); // IRQ de timer
+
+    // (e) Varios flancos en un solo paso: 32 ticks con bit 3 -> +2.
+    mmu.write(0xFF05, 0x00);
+    mmu.write(0xFF04, 0x00);
+    mmu.updateTimers(32);
+    CHECK(mmu.read(0xFF05) == 2);
 
     loader.close();
     std::remove(rom.c_str());

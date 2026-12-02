@@ -147,6 +147,11 @@ private:
     // Estado
     bool halted_;
     bool ime_; // Interrupt Master Enable
+    // D-TIM-1 (020 slice 4): EI activa IME tras la SIGUIENTE instrucción,
+    // no en la misma. El EI programa el retardo; step() lo consume al
+    // empezar el step siguiente. DI lo cancela; RETI no lo usa (IME
+    // inmediato).
+    bool imePending_;
     // HALT bug del LR35902: con IME=0 e IRQ pendiente al ejecutar HALT, el
     // CPU no se detiene y relee el siguiente byte sin avanzar PC.
     bool haltBug_;
