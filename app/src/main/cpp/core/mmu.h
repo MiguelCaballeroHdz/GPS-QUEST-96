@@ -124,6 +124,16 @@ public:
     void updateTimers(int cycles);
 
     /**
+     * Señal del timer (D-TIM-3): bit de DIV según TAC (00->9, 01->3,
+     * 10->5, 11->7) AND enable de TAC (bit 2). TIMA incrementa cuando
+     * esta señal cae de 1 a 0.
+     */
+    bool timerSignal() const;
+
+    /** Incrementa TIMA; en overflow recarga con TMA y pide la IRQ. */
+    void incrementTima();
+
+    /**
      * Activa un bit de IF (0=VBlank, 1=STAT, 2=Timer, 3=Serial, 4=Joypad).
      */
     void requestInterrupt(uint8_t bit) { interruptFlags_ |= (1 << bit); }
@@ -241,9 +251,12 @@ private:
 public:
     Apu& getApu() { return apu_; }
 
-    // Timers (DIV 16384 Hz, TIMA según TAC)
-    int divCounter_;
-    int timaCounter_;
+    // Timers (DIV 16384 Hz, TIMA por flanco de DIV — D-TIM-3, 020 slice 4).
+    // sysCounter_ es el contador libre de 16 bits del hardware: DIV es su
+    // byte alto. TIMA incrementa en el flanco de bajada de la señal
+    // (bit de DIV según TAC AND enable de TAC): bit 9 a 4096 Hz, bit 3 a
+    // 262144 Hz, bit 5 a 65536 Hz, bit 7 a 16384 Hz.
+    uint16_t sysCounter_;
 
     // Utilidades
     uint8_t readVram(uint16_t address) const;
