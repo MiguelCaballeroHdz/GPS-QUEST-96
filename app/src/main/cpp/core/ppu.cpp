@@ -66,6 +66,7 @@ void Ppu::initialize() {
     wx_ = 0;
     mode_ = 2; // OAM Search
     cycleCounter_ = 0;
+    mode3Duration_ = 172; // Sin penalizaciones en la línea 0 de arranque
     scanline_ = 0;
     windowLine_ = 0;
     lycMatch_ = false;
@@ -113,15 +114,18 @@ bool Ppu::step(int cycles) {
             if (cycleCounter_ >= 80) {
                 cycleCounter_ -= 80;
                 mode_ = 3; // Pixel Transfer
+                // D-TIM-2: el modo 3 ya no es fijo en 172; su duración
+                // depende de SCX, la ventana y los sprites de esta línea.
+                mode3Duration_ = computeMode3Duration();
                 stat_ = (stat_ & 0xFC) | mode_;
                 // STAT debe reflejar el modo 3: hay juegos que lo sondean.
                 syncRegsToMmu();
             }
             break;
 
-        case 3: // Pixel Transfer (172 ciclos)
-            if (cycleCounter_ >= 172) {
-                cycleCounter_ -= 172;
+        case 3: // Pixel Transfer (172-289 ciclos, D-TIM-2)
+            if (cycleCounter_ >= mode3Duration_) {
+                cycleCounter_ -= mode3Duration_;
                 mode_ = 0; // H-Blank
                 stat_ = (stat_ & 0xFC) | mode_;
                 // STAT debe exponer el modo 0 (H-Blank) al juego.
@@ -141,9 +145,9 @@ bool Ppu::step(int cycles) {
             }
             break;
 
-        case 0: // H-Blank (204 ciclos)
-            if (cycleCounter_ >= 204) {
-                cycleCounter_ -= 204;
+        case 0: // H-Blank (376 - modo 3, D-TIM-2: la línea son 456 ciclos)
+            if (cycleCounter_ >= 376 - mode3Duration_) {
+                cycleCounter_ -= 376 - mode3Duration_;
                 ly_++;
                 scanline_ = ly_;
 
@@ -209,6 +213,63 @@ bool Ppu::step(int cycles) {
     }
 
     return false;
+}
+
+int Ppu::computeMode3Duration() {
+    // Pan Docs (Rendering / "Mode 3 length"): el modo 3 dura entre 172 y
+    // 289 dots. Base 172 (160 píxeles + 12 de arranque del fetcher).
+    if (mmu_ == nullptr) return 172;
+
+    const uint8_t lcdc = mmu_->read(0xFF40);
+    const bool cgb = mmu_->isCgbMode();
+    // En CGB, LCDC.0 no apaga el fondo; en DMG sí (y con él la ventana).
+    const bool bgEnabled = cgb || (lcdc & 0x01) != 0;
+    const uint8_t scx = mmu_->read(0xFF43);
+    int duration = 172;
+
+    // Scroll de fondo: al empezar el modo 3 se descartan SCX % 8 píxeles
+    // del primer tile.
+    if (bgEnabled) duration += scx & 7;
+
+    // Ventana: 6 dots al rearrancar el fetcher para la ventana, si es
+    // visible en esta línea (misma condición que renderWindow).
+    const uint8_t wy = mmu_->read(0xFF4A);
+    const uint8_t wx = mmu_->read(0xFF4B);
+    const bool windowVisible = bgEnabled && (lcdc & 0x20) != 0 &&
+                               scanline_ >= wy &&
+                               (static_cast<int>(wx) - 7) < 160;
+    if (windowVisible) duration += 6;
+
+    // Sprites: 6-11 dots por cada sprite dibujado en la línea (misma
+    // selección que renderSprites: primeras 10 entradas de OAM que
+    // solapan la línea y caen en pantalla). El coste depende de la
+    // posición del sprite dentro del tile de fondo que tiene debajo:
+    // 11 - min(5, (x + SCX) % 8).
+    if ((lcdc & 0x02) != 0) {
+        const int spriteHeight = (lcdc & 0x04) ? 16 : 8;
+        const int winX = static_cast<int>(wx) - 7;
+        int count = 0;
+        for (int i = 0; i < 40 && count < 10; i++) {
+            const int sy = static_cast<int>(mmu_->read(0xFE00 + i * 4)) - 16;
+            if (scanline_ < sy || scanline_ >= sy + spriteHeight) continue;
+            const int sx = static_cast<int>(mmu_->read(0xFE00 + i * 4 + 1)) - 8;
+            if (sx <= -8 || sx >= 160) continue;
+            // Si el píxel izquierdo del sprite cae sobre la ventana, el
+            // SCX de la fórmula es 255 - WX (Pan Docs).
+            int effScx = scx;
+            if (windowVisible && sx >= winX) effScx = 255 - wx;
+            int pos = (sx + effScx) % 8;
+            if (pos < 0) pos += 8;
+            duration += 11 - (pos < 5 ? pos : 5);
+            ++count;
+        }
+    }
+
+    // El rango documentado es 172-289; las tres penalizaciones al máximo
+    // a la vez (scroll 7 + ventana 6 + 10 sprites a 11) darían 295, fuera
+    // del sobre hardware: se limita.
+    if (duration > 289) duration = 289;
+    return duration;
 }
 
 void Ppu::renderScanline() {

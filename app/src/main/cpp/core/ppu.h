@@ -247,6 +247,10 @@ private:
     // Estado
     uint8_t mode_;        // Modo de video actual
     int cycleCounter_;    // Contador de ciclos
+    // D-TIM-2 (020 slice 4): duración del modo 3 de la línea en curso
+    // (172-289, Pan Docs), calculada al entrar en el modo 3. El modo 0
+    // dura 376 - mode3Duration_, así la línea sigue siendo 456 ciclos.
+    int mode3Duration_;
     uint8_t scanline_;    // Scanline actual
     // Contador interno de lÃ­neas de la ventana: avanza solo en scanlines
     // donde la ventana es visible (ly >= wy); se reinicia al inicio del frame.
@@ -315,6 +319,15 @@ private:
     uint8_t readVram(uint16_t address);
     uint8_t readVramBank(uint8_t bank, uint16_t address);
     void writeVram(uint16_t address, uint8_t value);
+    /**
+     * Duración del modo 3 de la línea en curso (D-TIM-2, Pan Docs
+     * "Mode 3 length"): 172 base + (SCX % 8) + 6 si la ventana es visible
+     * en la línea + 6..11 por cada sprite dibujado en la línea
+     * (11 - min(5, (x + SCX) % 8); sobre la ventana, SCX es 255 - WX).
+     * Se limita a 289, el máximo documentado. Se calcula al entrar en el
+     * modo 3, con los registros vivos de la MMU en ese momento.
+     */
+    int computeMode3Duration();
     // Sincroniza LY/STAT hacia la MMU (el juego los lee por LDH).
     void syncRegsToMmu();
     // IRQ de STAT por entrada en modo 0/1/2, segÃºn los bits 3-5 de STAT.
