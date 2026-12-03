@@ -6,6 +6,13 @@
 - Build: assembleDebug verde, APK verificado
 - Limpieza legal: 7/9 cambios Lote 3 ya estaban en objetivo
 
+## 2026-12-02 — 004-slice-5 completa + gate POCO 5 min (capa 1 cerrada en dispositivo)
+
+- Rama `004-slice-5` @ `1a3ddd0`: fusionados 6b, 009-slice-3, 020-diag y 020 slices 1–4; commit de consolidación con la resolución de conflictos (MainActivity + run-java.ps1), los archivos de avance de ruta (004 slice 3, solo lectura) y `tools/poco-safe-test.ps1` (respaldo antes de `connectedDebugAndroidTest`, que desinstala la app). PR #2 cerrado como superseded (sus cambios ya viven aquí); PR #4, #5 y #7 marcados merged por el push; #8, #9, #11 y #12 siguen abiertos (limpieza posterior).
+- Gate POCO 5 min (22:15–22:20, 233 toques a A): FPS 59,7–59,8 (PUMP012, 26 muestras), 59,8 fps sostenidos; AUD012 underruns=0, errEscritura=0, AudioTrack sin liberar; gfxinfo 905 frames, 4 janky (0,44 %); PSS 172 MB; 0 FATAL/ANR/crash; transiciones BATTLE↔MAP correctas. Matiz: sin grabación de audio (screenrecord no soporta audio): evidencia por underruns, no por escucha.
+- Pendiente calle: encuentro GPS real en ruta 29 (ruta sin ancla, 0 nodos) + §7.7 de la 004 y criterios 6–9 de la 019. Flood `newPosition > limit` solo en arranque en frío sin datos, defecto preexistente sin tocar.
+- 019 BORRADOR (PR #10): deriva — slice 4 ya fusionado (el plan lo lista como deuda), refs §9 obsoletas; bloqueo M8/M9: solo `Kind.HIGHWAY` genérico, sin primary/secondary/trunk. Decisión de Miguel 2026-12-02: ampliar el parser OSM (rama `019-parser-vias` desde 004-slice-5, cambio acotado en `OsmDataFetcher` + host test; nada de M8/M9 hasta aprobar la spec).
+
 ## Diagnóstico del núcleo — 2026-11-23 (spec 020, rama `020-diag-nucleo`)
 
 Sesión lun 23 nov 06:00 (la del dom 22 nov se saltó por la pausa de tokens).
