@@ -9,9 +9,12 @@ Arnés de host para verificar lógica que no necesita Android ni POCO. Tiene dos
      `BCPS/BCPD`, `GDMA`, RGB15 y vuelta a DMG.
    - `test_sav` — **18 checks**: `.sav` MBC3+batería, escritura en dos bancos, reapertura,
      respaldo `.bak`, ROM sin batería que no genera `.sav`.
-   - `test_cgb_ppu` — **51 checks**: paletas BG/OBJ RGB15, atributo del banco 1 (paleta,
+   - `test_cgb_ppu` — **71 checks**: paletas BG/OBJ RGB15, atributo del banco 1 (paleta,
      banco de tile, flips), prioridad BG↔OBJ, `OPRI` (X vs índice OAM), ventana con atributos,
-     `LCDC.0` ignorado en CGB, sprite transparente, STAT modo 0/1/2 y LYC por flanco.
+     `LCDC.0` ignorado en CGB, sprite transparente, STAT modo 0/1/2 y LYC por flanco,
+     y D-VID-1 (spec 020, slice 3): el present publica por triple búfer (el puntero
+     rota entre los 3 slots, nunca es el draw, y el frame presentado es estable
+     mientras se dibuja el siguiente).
    - `test_lr35902` — **23 checks**: NOP/LD, paridad post-boot CGB (2× al cargar, spec
      013), `STOP` + `KEY1` con toggle (2x↔1x), reset de `DIV` al parar, y los timers
      (DIV/TIMA) en ticks de SYSCLK correctos a 1× y a 2× (hardware: NO se aceleran).
@@ -47,7 +50,7 @@ Arnés de host para verificar lógica que no necesita Android ni POCO. Tiene dos
      retrocesos que no restan, errores de escritura y muestras escritas,
      intervalo de log de 5 s y formato de la línea AUD012.
 
-**Total C++: 193 checks** (34 + 18 + 51 + 23 + 48 + 19; sin `test_wildtable`,
+**Total C++: 213 checks** (34 + 18 + 71 + 23 + 48 + 19; sin `test_wildtable`,
 que vive en el PR #4 con 71 checks).
 Con `GPSQUEST_ROM_GEN2` definida, `test_wildtable` sube y el total también.
 

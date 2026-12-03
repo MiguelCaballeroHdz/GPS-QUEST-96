@@ -76,6 +76,19 @@ static uint32_t pixel(const Ppu& ppu, int x, int y) {
     return ppu.getDrawFrameBuffer()[y * 160 + x];
 }
 
+static uint32_t presentPixel(const Ppu& ppu, int x, int y) {
+    // Buffer de PRESENTACIÓN: lo que el hilo GL subiría a textura.
+    return ppu.getFrameBuffer()[y * 160 + x];
+}
+
+/** Avanza hasta completar un frame (entrada en VBlank); false si no llega. */
+static bool runFrame(Ppu& ppu) {
+    for (int i = 0; i < 200000; i++) {
+        if (ppu.step(4)) return true;
+    }
+    return false;
+}
+
 static void tileRow(Mmu& m, int bank, uint16_t tileAddr, int row,
                     uint8_t byte1, uint8_t byte2) {
     const uint16_t addr = static_cast<uint16_t>(tileAddr + row * 2);
@@ -451,6 +464,56 @@ int main() {
         m.write(0xFF40, 0xF1);
         runUntilLine(ppu, 65);
         CHECK(ppu.getWindowLine() == 6);
+    }
+
+    // ── D-VID-1 (020 slice 3): publicar por triple búfer ─────────────────
+    // El GL debe leer un frame completo y estable, nunca el slot de dibujo
+    // en curso ni una copia que VBlank sobrescribe mientras se sube.
+    {
+        setupCgb(m, ppu, 0x91);
+        // El present inicial trae el patrón de prueba (damero 8x8). Su slot
+        // exacto depende de los VBlank que cruzaron las secciones previas:
+        // lo que se exige es ROTACIÓN entre los 3 slots, no un valor fijo.
+        CHECK(presentPixel(ppu, 0, 0) != presentPixel(ppu, 8, 0));
+        const int i0 = ppu.getPresentIndex();
+        CHECK(i0 >= 0 && i0 <= 2);
+        const uint32_t* p0 = ppu.getFrameBuffer();
+        CHECK(p0 != ppu.getDrawFrameBuffer());
+
+        // Frame 1: línea 0 en color 1 (rojo). Tras VBlank, el present ES el
+        // frame terminado y el puntero CAMBIA de slot (antes: dirección fija).
+        tileRow(m, 0, 0x8000, 0, 0xFF, 0x00);
+        mapEntry(m, 0x9800, 0, 0x00);
+        bgColor(m, 0, 0, 0x0000);
+        bgColor(m, 0, 1, 0x001F);
+        CHECK(runFrame(ppu));
+        const int i1 = ppu.getPresentIndex();
+        CHECK(i1 != i0);
+        const uint32_t* p1 = ppu.getFrameBuffer();
+        CHECK(p1 != p0);
+        CHECK(p1 != ppu.getDrawFrameBuffer());
+        CHECK(presentPixel(ppu, 0, 0) == gpsquest96::cgbRgb15ToRgba(0x001F));
+
+        // Frame 2 en curso: la línea 0 ya se redibujó en negro, pero el
+        // present sigue siendo el frame 1 (rojo) hasta el próximo VBlank.
+        tileRow(m, 0, 0x8000, 0, 0x00, 0x00);
+        runUntilLine(ppu, 10);
+        CHECK(pixel(ppu, 0, 0) == gpsquest96::cgbRgb15ToRgba(0x0000));
+        CHECK(presentPixel(ppu, 0, 0) == gpsquest96::cgbRgb15ToRgba(0x001F));
+        CHECK(ppu.getFrameBuffer() == p1);
+        CHECK(runFrame(ppu));
+        const int i2 = ppu.getPresentIndex();
+        CHECK(i2 != i1 && i2 != i0);
+        const uint32_t* p2 = ppu.getFrameBuffer();
+        CHECK(p2 != p1);
+        CHECK(p2 != ppu.getDrawFrameBuffer());
+        CHECK(presentPixel(ppu, 0, 0) == gpsquest96::cgbRgb15ToRgba(0x0000));
+
+        // Frame 3: el present vuelve al slot inicial (i0) y nunca es el draw.
+        CHECK(runFrame(ppu));
+        CHECK(ppu.getPresentIndex() == i0);
+        CHECK(ppu.getFrameBuffer() == p0);
+        CHECK(ppu.getFrameBuffer() != ppu.getDrawFrameBuffer());
     }
 
     if (failures == 0) {

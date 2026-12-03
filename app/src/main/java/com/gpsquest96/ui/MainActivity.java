@@ -223,6 +223,36 @@ public class MainActivity extends Activity implements SensorEventListener {
     private Handler emuHandler;
     private FramePumperTask framePumper;
 
+    // D-VID-2 (020 slice 3): vsync de la pantalla. Cada callback pide un
+    // render (WHEN_DIRTY) y se re-registra; en onPause se retira para no
+    // seguir pidiendo frames con la actividad parada.
+    private final android.view.Choreographer.FrameCallback vsyncCallback =
+            new android.view.Choreographer.FrameCallback() {
+                @Override
+                public void doFrame(long frameTimeNanos) {
+                    if (glSurfaceView != null) glSurfaceView.requestRender();
+                    android.view.Choreographer.getInstance()
+                            .postFrameCallback(this);
+                }
+            };
+
+    // D-VID-2 (020 slice 3): el snapshot del atlas de tiles (VRAM -> mapa)
+    // ya NO corre dentro del tick de emulación: tenía un cruce JNI + build
+    // de atlas cada 16 ms en el hilo que bombea frames GB. Ahora va en su
+    // propio hilo, cada 500 ms: los tiles solo cambian al cambiar de zona.
+    private static final long ATLAS_INTERVAL_MS = 500;
+    private android.os.HandlerThread atlasThread;
+    private Handler atlasHandler;
+    private final Runnable atlasTask = new Runnable() {
+        @Override
+        public void run() {
+            refreshAtlasSnapshot();
+            if (atlasHandler != null) {
+                atlasHandler.postDelayed(this, ATLAS_INTERVAL_MS);
+            }
+        }
+    };
+
     /** Bombeo con acumulador de tiempoâ†’frames GB (spec 012, RF-01/RF-04). */
     private final class FramePumperTask implements Runnable {
         private long lastNs;    // ancla del reloj monotÃ³nico; 0 = sin anclar
@@ -266,7 +296,6 @@ public class MainActivity extends Activity implements SensorEventListener {
                         dbgDtNs = 0;
                     }
                 }
-                refreshAtlasSnapshot();
             } catch (Throwable t) {
                 Log.e("GameEngine", "Tick de emulación blindado", t);
             } finally {
@@ -291,10 +320,30 @@ public class MainActivity extends Activity implements SensorEventListener {
         // reloj (lastNs=0) â€” reanudar tras pausa no arrastra deuda (RF-04).
         framePumper = new FramePumperTask();
         emuHandler.post(framePumper);
+        // D-VID-2 (020 slice 3): el atlas va en su propio hilo (ver
+        // atlasTask); stopFramePump() lo para junto con la bomba.
+        atlasThread = new android.os.HandlerThread("AtlasWorker");
+        atlasThread.start();
+        atlasHandler = new Handler(atlasThread.getLooper());
+        atlasHandler.post(atlasTask);
     }
 
     private void stopFramePump() {
         framePumper = null;
+        if (atlasHandler != null) {
+            try {
+                atlasHandler.removeCallbacksAndMessages(null);
+            } catch (Exception ignored) {
+            }
+            atlasHandler = null;
+        }
+        if (atlasThread != null) {
+            try {
+                atlasThread.quitSafely();
+            } catch (Exception ignored) {
+            }
+            atlasThread = null;
+        }
         if (emuHandler != null) {
             try {
                 emuHandler.removeCallbacksAndMessages(null);
@@ -698,7 +747,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         // (ya no depende de las tiles: el mapa ilustrado es OSM igual).
         if (tvOsmAttr != null) tvOsmAttr.setVisibility(View.VISIBLE);
         glSurfaceView.setRenderer(gameRenderer);
-        glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        // D-VID-2 (020 slice 3): el GL ya no corre en bucle libre con
+        // throttle manual (~60 Hz) desincronizado de la pantalla: va en
+        // RENDERMODE_WHEN_DIRTY y cada vsync (Choreographer) pide un frame.
+        // Dos relojes distintos daban tearing y frames repetidos/saltados.
+        glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         refreshRomTitle();
         setupZoomButtons();
     }
@@ -1283,7 +1336,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Spec 004, slice 4: si hay ruta guardada para esta ROM, se restaura
         // con su progreso en el motor.
         if (ok) restoreRouteIntoEngine();
-        // Superficie en modo continuo: no-op inocuo que confirma el pipeline.
+        // D-VID-2 (020 slice 3): con WHEN_DIRTY esto ya no es un no-op: pide
+        // el frame con la ROM recién cargada.
         glSurfaceView.requestRender();
         Toast.makeText(this,
                 getString(ok ? R.string.msg_rom_loaded : R.string.msg_rom_error),
@@ -3218,6 +3272,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onResume() {
         super.onResume();
         if (glSurfaceView != null) glSurfaceView.onResume();
+        // D-VID-2 (020 slice 3): un render por vsync; onPause lo retira.
+        android.view.Choreographer.getInstance().postFrameCallback(vsyncCallback);
         gameEngine.resume();
         registerStepCounter();
         startFramePump();
@@ -3232,6 +3288,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Sin guardar durante el onboarding (evita binario flag-0 prematuro).
         if (!onboardingActive) saveGameState();
         if (glSurfaceView != null) glSurfaceView.onPause();
+        android.view.Choreographer.getInstance().removeFrameCallback(vsyncCallback);
         if (gameEngine != null) gameEngine.pause();
         if (hudHandler != null) hudHandler.removeCallbacks(hudUpdater);
         releaseRouteAutoAction();
@@ -3315,10 +3372,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Ãºnica y opaca (VISION L16); la ROM solo aparece a pantalla completa
         // en Vista: Juego / Modo SofÃ¡, con alfa 1.0.
 
-        // Limiter no bloqueante: 60 FPS por retorno pasivo (sin sleep en GL).
-        private static final long TARGET_FPS = 60;
-        private static final long FRAME_INTERVAL_NS = 1000000000L / TARGET_FPS;
-        private long lastFrameNs = 0;
+        // D-VID-2 (020 slice 3): sin limiter manual; el ritmo lo marca
+        // Choreographer (ver vsyncCallback en MainActivity).
 
         private final EmulationPipeline pipeline;
 
@@ -4013,11 +4068,9 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         @Override
         public void onDrawFrame(GL10 gl) {
-            // Retorno pasivo si no tocan 16,67 ms (60 fps): el hardware
-            // distribuye el refresco sin congelar el DisplayManager.
-            long nowNs = System.nanoTime();
-            if (nowNs - lastFrameNs < FRAME_INTERVAL_NS) return;
-            lastFrameNs = nowNs;
+            // D-VID-2 (020 slice 3): sin throttle manual. El ritmo lo marca
+            // Choreographer (un onDrawFrame por vsync, RENDERMODE_WHEN_DIRTY);
+            // el retorno pasivo de antes era el segundo reloj que desincronizaba.
             try {
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
                 boolean ppuValid = uploadPpuTexture();

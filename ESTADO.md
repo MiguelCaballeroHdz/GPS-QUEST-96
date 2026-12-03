@@ -64,6 +64,21 @@ video del gate POCO del 20 nov. Suite C++: 180 comprobaciones, 0 fallos
 - Siguiente: slice 3 (video: triple búfer + vsync) en la sesión del
   dom 29 nov 06:00; luego el slice 4, y con la emulación sólida, la
   spec 019.
+- **Slice 3 — Video (lun 30 nov 06:00, rama `020-slice-3-video`,
+  PR hacia `020-slice-2-audio-java`).** Cierre de la capa 1 en host.
+  D-VID-1: `getFrameBuffer()` devuelve el slot del triple búfer marcado
+  por `presentIndex_` (acquire); se retira `displayBuffer_` y el `memcpy`
+  de VBlank — el GL ya no lee una copia que se sobrescribe mientras la
+  sube (medio frame viejo y medio nuevo). D-VID-2: GL en
+  `RENDERMODE_WHEN_DIRTY` con un render por vsync (`Choreographer`,
+  sin throttle manual) y `refreshAtlasSnapshot()` fuera del tick de
+  emulación (hilo propio `AtlasWorker`, cada 500 ms). Host:
+  `test_cgb_ppu` 51 -> 71 comprobaciones (el present rota entre los 3
+  slots, nunca es el draw, frame presentado estable mientras se dibuja
+  el siguiente), suite C++ **213 comprobaciones, 0 fallos**; Java
+  `javac` contra `android.jar` sin errores nuevos. Gate POCO pendiente:
+  frames completos sin mitades, FPS estable 59,7. Siguiente: slice 4
+  (timing fino CPU/PPU); luego la spec 019.
 
 ## Estado vivo
 Resumen de `memory/archivo/estado_actual-2026-11.md` + `tasks-2026-11.md`. Solo lo que sigue abierto.
