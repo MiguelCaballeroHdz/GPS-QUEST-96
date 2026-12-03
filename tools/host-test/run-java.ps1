@@ -45,6 +45,8 @@ $sources = @($stubs) + @(
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgress.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteAutoAction.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteBundle.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RomPositionReader.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgressTracker.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\render\SpriteExtractor.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\avatar\AvatarData.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\avatar\AvatarSprites.java"),
@@ -125,6 +127,11 @@ if ($code -eq 0) {
 
 if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" hosttest.AudioStatsHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.RouteProgressHostTest
     $code = $LASTEXITCODE
 }
 

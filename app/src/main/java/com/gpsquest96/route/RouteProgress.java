@@ -265,7 +265,7 @@ public final class RouteProgress {
             this.reason = reason;
         }
 
-        static SkipOutcome rejected(String reason) {
+        public static SkipOutcome rejected(String reason) {
             return new SkipOutcome(-1, -1, -1, false, reason);
         }
 

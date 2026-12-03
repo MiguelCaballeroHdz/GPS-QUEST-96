@@ -54,12 +54,14 @@ import com.gpsquest96.gps.OsmAccumulator;
 import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.Route;
 import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteBundle;
 import com.gpsquest96.route.RouteGenerator;
 import com.gpsquest96.route.RouteNode;
 import com.gpsquest96.route.RouteProgress;
+import com.gpsquest96.route.RouteProgressTracker;
 import com.gpsquest96.utils.LocaleHelper;
 
 import java.nio.ByteBuffer;
@@ -132,6 +134,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             new java.util.ArrayList<OsmDataFetcher.OsmElement>();
     private volatile String lastRouteStatus = "Ruta: sin ancla";
     private volatile int routeNodeCount = 0;
+    /** Ruta activa en memoria (solo lectura en el slice 3). */
+    private volatile Route currentRoute;
+    private final RouteProgressTracker routeProgressTracker = new RouteProgressTracker();
+    private String lastRouteProgressLog = "";
+    private long lastRouteProgressMs = 0;
+    /** Centro del último OSM recibido; sirve para no publicar rutas con datos de otra ciudad. */
+    private volatile double lastOsmDataLat = 999.0;
+    private volatile double lastOsmDataLon = 999.0;
     // Buffers reutilizados por el worker (sin basura por frame). Solo vramBuf:
     // el atlas de tiles VRAM (TileAtlas). Los buffers del sprite ROM y el
     // extractor se retiraron en la spec 017 slice 1: el mapa ya no dibuja
@@ -640,6 +650,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }
                 lastOsmStatus = "Red: OK " + merged.size()
                         + " elem · tiles:" + lastAtlasTiles;
+                lastOsmDataLat = centerLat;
+                lastOsmDataLon = centerLon;
                 if (gameRenderer != null) gameRenderer.feedOsmData(merged, centerLat, centerLon);
                 syncWaterGeofences(elements);
                 regenerateRouteIfAnchored();
@@ -1222,6 +1234,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                             else poi++;
                         }
                         routeNodeCount = route.nodes.size();
+                        currentRoute = route;
                         lastRouteStatus = "Ruta: " + route.nodes.size()
                                 + " nodos (" + poi + " POI)";
                         if (gameEngine != null) gameEngine.setRoute(route);
@@ -1858,6 +1871,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final String P_ANCHOR_ACC = "route_anchor_accuracy";
     private static final String P_ANCHOR_TIME = "route_anchor_time";
     private static final String P_ROM_KEY = "route_rom_key";
+    /** Nodo pendiente (solo lectura en el slice 3; el slice 4 lo escribe). */
+    private static final String P_ROUTE_POSICION = "route_posicion";
+    /** Cadencia de muestreo de las tres señales (ms). */
+    private static final long ROUTE_SAMPLE_INTERVAL_MS = 500L;
 
     private boolean anchorConfirmed() {
         try {
@@ -1989,6 +2006,21 @@ public class MainActivity extends Activity implements SensorEventListener {
             lastRouteStatus = "Ruta: sin datos OSM";
             return;
         }
+        // No publicar una ruta con datos de otra zona: tras confirmar el ancla,
+        // el corredor tarda unos segundos y el acumulador aún puede ser el del
+        // arranque (p. ej. HOME a 4 km). Sin esta guarda se escribía una ruta
+        // de 180 nodos sintéticos y 0 POI.
+        if (lastOsmDataLat < 900.0) {
+            double d = RouteGenerator.haversineM(anchorLat(), anchorLon(),
+                    lastOsmDataLat, lastOsmDataLon);
+            if (d > STALE_OSM_M) {
+                lastRouteStatus = "Ruta: esperando corredor";
+                Log.i("GameEngine", String.format(Locale.ROOT,
+                        "RUTA pendiente: OSM a %.0f m del ancla (umbral %.0f m)",
+                        d, STALE_OSM_M));
+                return;
+            }
+        }
         try {
             Route route = RouteGenerator.generate(
                     onboardPrefs().getString(P_ROM_KEY, "rom-v0"),
@@ -2002,6 +2034,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 else poi++;
             }
             routeNodeCount = route.nodes.size();
+            currentRoute = route;
             lastRouteStatus = "Ruta: " + route.nodes.size() + " nodos (" + poi + " POI)";
             writeRouteFile(route);
             if (gameEngine != null) gameEngine.setRoute(route);
@@ -2611,6 +2644,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final double HOME_LON = -96.9242;
     private static final double OSM_CORRIDOR_RADIUS_M = 150.0;
     private static final double OSM_CORRIDOR_SPAN_M = 120.0;
+    /** Distancia máxima entre ancla y último OSM para publicar ruta (slice 3). */
+    private static final double STALE_OSM_M = 500.0;
 
     /**
      * Siembra inicial: con fix usa GPS real; sin fix usa el ancla si existe y,
@@ -2990,6 +3025,44 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
+        // Spec 004 slice 3: doble validacion en modo lectura (no escribe progreso).
+        sampleRouteProgress();
+    }
+
+    /**
+     * Lee la posicion del jugador en los datos del usuario y compara las tres
+     * senales (llegada / consumo / destino). Solo log: no avanza `posicion`
+     * ni escribe `resueltos[]` (eso llega en el slice 4).
+     */
+    private void sampleRouteProgress() {
+        Route route = currentRoute;
+        if (route == null || gameEngine == null) return;
+        com.gpsquest96.emulator.core.EmulationPipeline pipeline =
+                gameEngine.getEmulationPipeline();
+        if (pipeline == null || pipeline.getMmu() == null) return;
+        android.location.Location fix = getLastLocationFix();
+        if (fix == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastRouteProgressMs < ROUTE_SAMPLE_INTERVAL_MS) return;
+        lastRouteProgressMs = now;
+        final com.gpsquest96.emulator.core.EmulationPipeline.Mmu mmu = pipeline.getMmu();
+        RomPositionReader.Position position = RomPositionReader.read(
+                new RomPositionReader.MemoryReader() {
+                    @Override
+                    public int read(int address) {
+                        return mmu.read(address);
+                    }
+                });
+        boolean mapState = gameEngine.getCurrentEmulatorState()
+                == GameEngine.EmulatorState.MAP;
+        int posicion = onboardPrefs().getInt(P_ROUTE_POSICION, 0);
+        RouteProgressTracker.Sample sample = routeProgressTracker.sample(route,
+                posicion, position, fix.getLatitude(), fix.getLongitude(), mapState);
+        String line = sample.logLine();
+        if (!line.equals(lastRouteProgressLog)) {
+            lastRouteProgressLog = line;
+            Log.i("GameEngine", line);
+        }
     }
 
     /**
@@ -3512,6 +3585,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             pendingOsmLat = centerLat;
             pendingOsmLon = centerLon;
             pendingOsmReady = true;
+            osmCenterLat = centerLat;
+            osmCenterLon = centerLon;
             if (map != null) {
                 map.setElements(elements, centerLat, centerLon);
                 pendingOsmReady = false;
@@ -3536,6 +3611,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         private volatile double pendingOsmLat = 0.0;
         private volatile double pendingOsmLon = 0.0;
         private volatile boolean pendingOsmReady = false;
+        /** Centro del ultimo OSM aplicado: fallback si mapLat/mapLon siguen en 0,0. */
+        private volatile double osmCenterLat = 0.0;
+        private volatile double osmCenterLon = 0.0;
 
         /**
          * Zoom UI delegado al mapa (cromo, hilo seguro: volatile).
@@ -4087,7 +4165,17 @@ public class MainActivity extends Activity implements SensorEventListener {
                     // datos de vector es pergamino (D5), nunca raster ni
                     // tiles. La PPU no se mezcla aquí; se ve a pantalla
                     // completa en Vista: Juego.
-                    if (map != null) map.draw(mapLat, mapLon);
+                    if (map != null) {
+                        // Guarda defensiva: si el centro aún no llegó (arranque en
+                        // frío), usa el centro del OSM pendiente en vez de 0,0.
+                        double lat = mapLat;
+                        double lon = mapLon;
+                        if (lat == 0.0 && lon == 0.0) {
+                            lat = osmCenterLat;
+                            lon = osmCenterLon;
+                        }
+                        map.draw(lat, lon);
+                    }
                     if (gridProgram != 0) {
                         // spec 015 B2/D-10: el quad del avatar se rehace
                         // cuando cambia el zoom.
