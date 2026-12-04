@@ -28,6 +28,8 @@ public class OsmClassifyHostTest {
         terrainFallbacks();
         enumIsMinimalAndComplete();
         parseKeepsNodesAndWays();
+        roadClassFromHighwayTag();
+        parseCarriesRoadClass();
         clipGeometry();
         corridorCoversDiagonals();
         System.out.println("OSM CLASSIFY HOST TEST OK (" + checks + " comprobaciones)");
@@ -105,6 +107,74 @@ public class OsmClassifyHostTest {
         check("vía calle → HIGHWAY", parsed.get(2).kind == OsmDataFetcher.Kind.HIGHWAY);
         check("nodo con geometría de 1 punto", parsed.get(0).lats.length == 1);
         check("vía con geometría de 2 puntos", parsed.get(1).lats.length == 2);
+    }
+
+    /** 2026-12-03 (019): jerarquía vial para el Modo Seguro, sin tocar Kind. */
+    private static void roadClassFromHighwayTag() {
+        check("primary → PRIMARY", OsmDataFetcher.RoadClass.fromHighwayTag("primary")
+                == OsmDataFetcher.RoadClass.PRIMARY);
+        check("secondary → SECONDARY", OsmDataFetcher.RoadClass.fromHighwayTag("secondary")
+                == OsmDataFetcher.RoadClass.SECONDARY);
+        check("trunk → TRUNK", OsmDataFetcher.RoadClass.fromHighwayTag("trunk")
+                == OsmDataFetcher.RoadClass.TRUNK);
+        check("trunk_link → TRUNK", OsmDataFetcher.RoadClass.fromHighwayTag("trunk_link")
+                == OsmDataFetcher.RoadClass.TRUNK);
+        check("motorway → MOTORWAY", OsmDataFetcher.RoadClass.fromHighwayTag("motorway")
+                == OsmDataFetcher.RoadClass.MOTORWAY);
+        check("Primary (mayúsculas) → PRIMARY", OsmDataFetcher.RoadClass.fromHighwayTag(" Primary ")
+                == OsmDataFetcher.RoadClass.PRIMARY);
+        check("primary es mayor", OsmDataFetcher.RoadClass.PRIMARY.isMajor());
+        check("secondary es mayor", OsmDataFetcher.RoadClass.SECONDARY.isMajor());
+        check("trunk es mayor", OsmDataFetcher.RoadClass.TRUNK.isMajor());
+        check("motorway es mayor", OsmDataFetcher.RoadClass.MOTORWAY.isMajor());
+        check("residential no es mayor", !OsmDataFetcher.RoadClass.RESIDENTIAL.isMajor());
+        check("living_street → RESIDENTIAL", OsmDataFetcher.RoadClass.fromHighwayTag("living_street")
+                == OsmDataFetcher.RoadClass.RESIDENTIAL);
+        check("service → SERVICE", OsmDataFetcher.RoadClass.fromHighwayTag("service")
+                == OsmDataFetcher.RoadClass.SERVICE);
+        check("footway → OTHER y no mayor", OsmDataFetcher.RoadClass.fromHighwayTag("footway")
+                == OsmDataFetcher.RoadClass.OTHER
+                && !OsmDataFetcher.RoadClass.OTHER.isMajor());
+        check("vacío → NONE", OsmDataFetcher.RoadClass.fromHighwayTag("")
+                == OsmDataFetcher.RoadClass.NONE);
+        check("null → NONE", OsmDataFetcher.RoadClass.fromHighwayTag(null)
+                == OsmDataFetcher.RoadClass.NONE);
+    }
+
+    /** El parser real conserva la clase vial y Kind sigue siendo HIGHWAY. */
+    private static void parseCarriesRoadClass() {
+        String json = "{\"elements\":["
+                + wayJson(1, "primary") + ","
+                + wayJson(2, "secondary") + ","
+                + wayJson(3, "trunk") + ","
+                + wayJson(4, "residential") + ","
+                + wayJson(5, "footway") + ","
+                + "{\"type\":\"way\",\"id\":6,\"tags\":{\"leisure\":\"park\"},"
+                + "\"geometry\":[{\"lat\":19.5,\"lon\":-96.9},"
+                + "{\"lat\":19.5001,\"lon\":-96.9}]}"
+                + "]}";
+        List<OsmDataFetcher.OsmElement> parsed = OsmDataFetcher.parse(json);
+        check("parse: primary → PRIMARY", parsed.get(0).roadClass
+                == OsmDataFetcher.RoadClass.PRIMARY);
+        check("parse: secondary → SECONDARY", parsed.get(1).roadClass
+                == OsmDataFetcher.RoadClass.SECONDARY);
+        check("parse: trunk → TRUNK", parsed.get(2).roadClass
+                == OsmDataFetcher.RoadClass.TRUNK);
+        check("parse: residential → RESIDENTIAL", parsed.get(3).roadClass
+                == OsmDataFetcher.RoadClass.RESIDENTIAL);
+        check("parse: footway → OTHER", parsed.get(4).roadClass
+                == OsmDataFetcher.RoadClass.OTHER);
+        check("parse: Kind sigue HIGHWAY", parsed.get(0).kind
+                == OsmDataFetcher.Kind.HIGHWAY);
+        check("parse: vía mayor detectada", parsed.get(0).roadClass.isMajor());
+        check("parse: parque sin clase vial", parsed.get(5).roadClass
+                == OsmDataFetcher.RoadClass.NONE);
+    }
+
+    private static String wayJson(long id, String highway) {
+        return "{\"type\":\"way\",\"id\":" + id + ",\"tags\":{\"highway\":\"" + highway + "\"},"
+                + "\"geometry\":[{\"lat\":19.5,\"lon\":-96.9},"
+                + "{\"lat\":19.5001,\"lon\":-96.9}]}";
     }
 
     /**

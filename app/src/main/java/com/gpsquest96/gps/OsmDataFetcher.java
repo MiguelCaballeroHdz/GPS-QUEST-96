@@ -62,22 +62,60 @@ public class OsmDataFetcher {
     }
 
     /**
+     * Clase vial de las vías `highway` (prerrequisito del Modo Seguro, spec 019).
+     * `Kind.HIGHWAY` sigue siendo el tipo de dibujo; esta clase solo distingue la
+     * jerarquía de la calle para M8/M9. `NONE` = no es una vía.
+     */
+    public enum RoadClass {
+        MOTORWAY, TRUNK, PRIMARY, SECONDARY, TERTIARY, RESIDENTIAL, SERVICE, OTHER, NONE;
+
+        /** Vía que el Modo Seguro debe tratar como peligrosa (M8/M9). */
+        public boolean isMajor() {
+            return this == MOTORWAY || this == TRUNK || this == PRIMARY || this == SECONDARY;
+        }
+
+        /** Traduce el valor del tag `highway` (`primary`, `trunk_link`, ...). */
+        public static RoadClass fromHighwayTag(String value) {
+            if (value == null) return NONE;
+            String v = value.trim().toLowerCase(Locale.ROOT);
+            if (v.endsWith("_link")) v = v.substring(0, v.length() - 5);
+            if ("motorway".equals(v)) return MOTORWAY;
+            if ("trunk".equals(v)) return TRUNK;
+            if ("primary".equals(v)) return PRIMARY;
+            if ("secondary".equals(v)) return SECONDARY;
+            if ("tertiary".equals(v)) return TERTIARY;
+            if ("residential".equals(v) || "living_street".equals(v)
+                    || "unclassified".equals(v)) return RESIDENTIAL;
+            if ("service".equals(v)) return SERVICE;
+            if (v.isEmpty()) return NONE;
+            return OTHER;
+        }
+    }
+
+    /**
      * Geometría ya resuelta: listas paralelas lat/lon (nodos o vía muestreada).
      * `id`/`type` son la identidad OSM (para deduplicar entre celdas).
      */
     public static class OsmElement {
         public final Kind kind;
+        public final RoadClass roadClass;
         public final double[] lats;
         public final double[] lons;
         public final long id;
         public final String type;
 
         public OsmElement(Kind kind, double[] lats, double[] lons) {
-            this(kind, lats, lons, 0L, "");
+            this(kind, RoadClass.NONE, lats, lons, 0L, "");
         }
 
         public OsmElement(Kind kind, double[] lats, double[] lons, long id, String type) {
+            this(kind, RoadClass.NONE, lats, lons, id, type);
+        }
+
+        public OsmElement(Kind kind, RoadClass roadClass, double[] lats, double[] lons,
+                long id, String type) {
             this.kind = kind;
+            this.roadClass = roadClass == null ? RoadClass.NONE : roadClass;
             this.lats = lats;
             this.lons = lons;
             this.id = id;
@@ -410,6 +448,9 @@ public class OsmDataFetcher {
                 if (tags == null) continue;
                 Kind kind = classify(tags);
                 if (kind == null) continue;
+                RoadClass roadClass = (kind == Kind.HIGHWAY)
+                        ? RoadClass.fromHighwayTag(tags.optString("highway"))
+                        : RoadClass.NONE;
                 String type = el.optString("type", "");
                 boolean isWay = "way".equals(type);
                 ArrayList<Double> lats = new ArrayList<Double>();
@@ -445,7 +486,7 @@ public class OsmDataFetcher {
                     la[j] = lats.get(j);
                     lo[j] = lons.get(j);
                 }
-                out.add(new OsmElement(kind, la, lo,
+                out.add(new OsmElement(kind, roadClass, la, lo,
                         el.optLong("id", 0L), type));
             }
         } catch (Exception e) {
