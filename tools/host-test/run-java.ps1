@@ -57,6 +57,7 @@ $sources = @($stubs) + @(
     (Join-Path $PSScriptRoot "java\test\hosttest\GeofenceHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\com\gpsquest96\gps\OsmClassifyHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\com\gpsquest96\gps\OsmBodyHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\com\gpsquest96\gps\OsmCacheKeyHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteValidatorHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteProgressHostTest.java"),
@@ -88,6 +89,11 @@ if ($code -eq 0) {
 
 if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" com.gpsquest96.gps.OsmBodyHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" com.gpsquest96.gps.OsmCacheKeyHostTest
     $code = $LASTEXITCODE
 }
 

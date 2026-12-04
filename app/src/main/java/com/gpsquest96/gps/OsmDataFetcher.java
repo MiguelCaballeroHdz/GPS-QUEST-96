@@ -134,12 +134,18 @@ public class OsmDataFetcher {
      */
     public void requestCorridor(final double lat, final double lon,
             final double radiusM, final double spanM) {
-        // Clave nueva (corr9_): el corredor ya tiene 9 centros. Las entradas
-        // viejas `corr_` (5 centros) NO se reutilizan como legacy: servirian
-        // datos recortados a 208 m en diagonal hasta 7 dias (TTL de disco).
-        final String key = String.format(Locale.ROOT, "corr9_%.5f_%.5f_%d_%d",
-                lat, lon, (int) radiusM, (int) spanM);
-        final String legacy = null;
+        // Clave nueva (corr9_) cuantizada a ~111 m (3 decimales): caminar dentro
+        // de la misma celda reutiliza el JSON ya descargado en vez de golpear
+        // Overpass. El corredor cubre un radio de 150 m más un span de 120 m,
+        // así que un centro desplazado hasta ~55 m sigue dentro de los datos
+        // cacheados (el peor caso diagonal son ~76 m, aún bajo el radio); al
+        // parsear se recorta de nuevo alrededor del centro pedido.
+        // Las entradas viejas `corr_` (5 centros) NO se reutilizan como legacy:
+        // servirían datos recortados a 208 m en diagonal hasta 7 días (TTL).
+        final String key = corridorCacheKey(lat, lon, radiusM, spanM);
+        // Migración: si existe la clave exacta anterior (5 decimales, ~1 m) del
+        // mismo punto, se reutiliza y se reescribe con la clave de celda.
+        final String legacy = legacyCorridorKey(lat, lon, radiusM, spanM);
         final double[][] points = corridorPoints(lat, lon, spanM);
         final String query = buildCorridorQuery(lat, lon, radiusM, spanM);
         request(key, legacy, query, lat, lon, points, radiusM);
@@ -188,6 +194,22 @@ public class OsmDataFetcher {
     private static String cacheKeyArea(double lat, double lon, double radiusM) {
         return String.format(Locale.ROOT, "r%d_%.5f_%.5f",
                 (int) radiusM, lat, lon);
+    }
+
+    /**
+     * Clave de caché del corredor cuantizada a 3 decimales (~111 m de latitud,
+     * ~105 m de longitud a esta latitud). Dos centros dentro de la misma celda
+     * comparten fichero; el JSON se recorta al centro pedido en {@code parse()}.
+     */
+    static String corridorCacheKey(double lat, double lon, double radiusM, double spanM) {
+        return String.format(Locale.ROOT, "corr9_%.3f_%.3f_%d_%d",
+                lat, lon, (int) radiusM, (int) spanM);
+    }
+
+    /** Clave exacta anterior (5 decimales, ~1 m) para migrar caché ya descargada. */
+    static String legacyCorridorKey(double lat, double lon, double radiusM, double spanM) {
+        return String.format(Locale.ROOT, "corr9_%.5f_%.5f_%d_%d",
+                lat, lon, (int) radiusM, (int) spanM);
     }
 
     /** Clave anterior (3 decimales ≈ 111 m) para no perder caché ya descargada. */
