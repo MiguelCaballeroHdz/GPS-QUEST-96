@@ -13,6 +13,12 @@
 - Pendiente calle: encuentro GPS real en ruta 29 (ruta sin ancla, 0 nodos) + §7.7 de la 004 y criterios 6–9 de la 019. Flood `newPosition > limit` solo en arranque en frío sin datos, defecto preexistente sin tocar.
 - 019 BORRADOR (PR #10): deriva — slice 4 ya fusionado (el plan lo lista como deuda), refs §9 obsoletas; bloqueo M8/M9: solo `Kind.HIGHWAY` genérico, sin primary/secondary/trunk. Decisión de Miguel 2026-12-02: ampliar el parser OSM (rama `019-parser-vias` desde 004-slice-5, cambio acotado en `OsmDataFetcher` + host test; nada de M8/M9 hasta aprobar la spec).
 
+## 2026-12-03 — 019-parser-vias hecho por Miguel en su PC + verificado (sesión vie 4 dic 06:00)
+
+- Rama `019-parser-vias` @ `daa4374` (commit de Miguel, 3 dic 20:35, sobre `004-slice-5` @ `da0e89c`): `OsmDataFetcher.RoadClass` (MOTORWAY/TRUNK/PRIMARY/SECONDARY/TERTIARY/RESIDENTIAL/SERVICE/OTHER/NONE) con `isMajor()` (motorway/trunk/primary/secondary) y `fromHighwayTag` (recorta `_link`, `living_street`/`unclassified` → RESIDENTIAL); `OsmElement.roadClass` se rellena al parsear el JSON de Overpass solo para `Kind.HIGHWAY`. `Kind.HIGHWAY` se mantiene: mapa y render sin cambios; nada de M8/M9 todavía (la spec 019 sigue en borrador, PR #10, sin aprobar).
+- Verificación (sesión vie 4 dic 06:00, en esta VM, JDK 17 + g++): suite Java completa OK, `OSM CLASSIFY HOST TEST OK (79 comprobaciones)` — 16 nuevas — 0 fallos; suite C++ completa OK, 0 fallos. `assembleDebug` no verificable aquí (falla por Maven/Gradle, como siempre): falta build en PC + gate POCO. PR a `004-slice-5` abierto en esta sesión.
+- Ramas en origin pendientes de instalar tras el gate de la 019: `fix/osm-overpass-body` @ `43a5cf7` (rechaza HTTP 200 sin JSON; no mueve la cámara sin escena) y `perf/osm-cache-100m` @ `4c6b393` (caché de corredor por celda ~111 m).
+
 ## Diagnóstico del núcleo — 2026-11-23 (spec 020, rama `020-diag-nucleo`)
 
 Sesión lun 23 nov 06:00 (la del dom 22 nov se saltó por la pausa de tokens).
