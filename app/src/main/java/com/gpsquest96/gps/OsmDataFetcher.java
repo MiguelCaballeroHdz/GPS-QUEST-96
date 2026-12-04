@@ -221,7 +221,7 @@ public class OsmDataFetcher {
             String line;
             while ((line = r.readLine()) != null) sb.append(line);
             String json = sb.toString();
-            if (json.isEmpty() || json.indexOf("\"elements\"") < 0) {
+            if (!isOverpassJson(json)) {
                 //noinspection ResultOfMethodCallIgnored
                 f.delete();
                 return null;
@@ -235,6 +235,10 @@ public class OsmDataFetcher {
     }
 
     private void saveToDisk(String key, String json) {
+        // Nunca cachear una respuesta que no sea JSON de Overpass. Un espejo
+        // caído responde HTTP 200 con una página HTML de error; si se guarda,
+        // en el siguiente ciclo se parsea como 0 elementos y vacía el mapa.
+        if (!isOverpassJson(json)) return;
         File f = cacheFile(key);
         if (f == null) return;
         try (OutputStream out = new FileOutputStream(f)) {
@@ -243,6 +247,27 @@ public class OsmDataFetcher {
         } catch (Exception e) {
             Log.w(TAG, "No se pudo cachear OSM", e);
         }
+    }
+
+    /**
+     * ¿El cuerpo es JSON de Overpass utilizable?
+     * <p>
+     * Los espejos de Overpass pueden responder <b>HTTP 200 con una página HTML
+     * de error</b> (`OSM3S Response ... runtime error`, p. ej. el espejo
+     * kumi.systems con `/opt/osm/db//osm3s_osm_base` ausente). Aceptarla como
+     * datos es el origen del mapa en blanco: se cacheaba, `parse()` devolvía
+     * cero elementos y se publicaba una escena vacía. Un cuerpo válido empieza
+     * por `{` y contiene la clave `"elements"`; una página de error no.
+     */
+    static boolean isOverpassJson(String body) {
+        if (body == null) return false;
+        int i = 0;
+        int n = body.length();
+        // BOM opcional.
+        if (i < n && body.charAt(i) == '\uFEFF') i++;
+        while (i < n && Character.isWhitespace(body.charAt(i))) i++;
+        if (i >= n || body.charAt(i) != '{') return false;
+        return body.indexOf("\"elements\"", i) >= 0;
     }
 
     /**
@@ -341,27 +366,40 @@ public class OsmDataFetcher {
                 }
                 int code = conn.getResponseCode();
                 if (code == HttpURLConnection.HTTP_OK) {
+                    String json;
                     try (InputStream in = conn.getInputStream();
                          BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                         StringBuilder sb = new StringBuilder();
                         String line;
                         while ((line = r.readLine()) != null) sb.append(line);
-                        Log.i(TAG, "OSM OK desde " + host + " (" + sb.length() + " B)");
-                        return sb.toString();
+                        json = sb.toString();
                     }
+                    // El espejo caído devuelve 200 con una página HTML de error.
+                    // No es "éxito": se trata como transitorio y se prueba el
+                    // siguiente endpoint (el primario sano) en vez de publicar
+                    // cero elementos y vaciar el mapa.
+                    if (isOverpassJson(json)) {
+                        Log.i(TAG, "OSM OK desde " + host + " (" + json.length() + " B)");
+                        return json;
+                    }
+                    lastError = "respuesta no-JSON de " + host
+                            + " (" + attempt + "/" + totalAttempts + ")";
+                    Log.w(TAG, "Overpass 200 sin JSON en " + host
+                            + " (" + attempt + "/" + totalAttempts + ")");
+                } else {
+                    lastCode = code;
+                    Log.w(TAG, "Overpass HTTP " + code + " en " + host
+                            + " (intento " + attempt + "/" + totalAttempts + ")");
+                    // 5xx y 429 son transitorios (Overpass devuelve 502/504 a
+                    // menudo): se reintenta y se prueba el espejo. Cualquier otro
+                    // código es un fallo de la query y no mejora reintentando.
+                    boolean transientError = (code == 429 || code >= 500);
+                    if (!transientError) {
+                        lastError = "Overpass HTTP " + code;
+                        return null;
+                    }
+                    lastError = "Overpass HTTP " + code + " (" + attempt + "/" + totalAttempts + ")";
                 }
-                lastCode = code;
-                Log.w(TAG, "Overpass HTTP " + code + " en " + host
-                        + " (intento " + attempt + "/" + totalAttempts + ")");
-                // 5xx y 429 son transitorios (Overpass devuelve 502/504 a
-                // menudo): se reintenta y se prueba el espejo. Cualquier otro
-                // código es un fallo de la query y no mejora reintentando.
-                boolean transientError = (code == 429 || code >= 500);
-                if (!transientError) {
-                    lastError = "Overpass HTTP " + code;
-                    return null;
-                }
-                lastError = "Overpass HTTP " + code + " (" + attempt + "/" + totalAttempts + ")";
             } catch (Exception e) {
                 lastExc = e.getMessage();
                 lastError = (lastExc != null) ? ("red: " + lastExc) : "red: fallo de red";

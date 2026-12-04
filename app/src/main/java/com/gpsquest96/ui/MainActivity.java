@@ -642,6 +642,15 @@ public class MainActivity extends Activity implements SensorEventListener {
             public void onData(java.util.List<OsmDataFetcher.OsmElement> elements,
                     double centerLat, double centerLon) {
                 refreshAtlasSnapshot();
+                // Respuesta válida pero sin elementos (celda vacía o todo el
+                // recorte fuera): no se reconstruye la escena para no borrar la
+                // última buena. Antes un vacío transitorio dejaba el mapa en
+                // pergamino y, con la poda por centro, podía vaciar el acumulador.
+                if (elements == null || elements.isEmpty()) {
+                    lastOsmStatus = "Red: sin datos · tiles:" + lastAtlasTiles;
+                    refreshOsmStatusLine();
+                    return;
+                }
                 java.util.List<OsmDataFetcher.OsmElement> merged;
                 synchronized (osmLock) {
                     osmAccumulated = OsmAccumulator.merge(osmAccumulated, elements, 6000,
