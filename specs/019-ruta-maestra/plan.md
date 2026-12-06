@@ -4,19 +4,26 @@ Estado: **BORRADOR** — spec en `specs/019-ruta-maestra/spec.md`,
 escrita 2026-11-29, sesión dom 06:00. Pendiente de aprobación de
 Miguel. Ningún slice se ejecuta hasta que la spec esté APROBADA.
 
+**Revisado 2026-12-06** (sesión dom 06:00): los slices 3 y 4 de la 020
+ya están hechos en host (PRs #11 y #12); el prerrequisito de M8/M9 ya
+existe (`RoadClass`, PR #13); la línea base es la consolidada
+`004-slice-5` @ `da0e89c` (host C++ 330 / Java 678, 0 fallos).
+
 Regla de congelamiento (27 nov): ningún slice nuevo sin una
 justificación de una línea y el OK de Miguel. Cada slice abajo trae la
 suya.
 
 ## Orden
 
-**Primero el 020 slice 3 (video, triple-búfer + vsync)**, cierre de la
-capa 1 sobre la línea consolidada. Después, los slices de la 019, en
-este orden, sobre la misma línea. Los merges de la línea consolidada
-siguen el plan del reorden (`REORDEN-2026-11-28.md` §4): #5 → #4 (con
-el fix `b071f547`, ya en `009-slice-3`) → #7 → #8 → #9, con build en PC
-tras cada fusión. El PR #2 no se fusiona sin el visto bueno explícito
-de Miguel.
+**La capa 1 ya está cerrada en host**: 020 slices 1–4 hechos (PRs
+#8/#9/#11/#12, gates POCO pendientes) y consolidados en la línea
+`004-slice-5` @ `1a3ddd0` junto con la 009 slice 3 (PR #4, con el fix
+`b071f547`). Los merges #5, #4 y #7 ya están hechos; quedan abiertos
+#8 → #9 → #11 → #12 → #13 (limpieza posterior, con build en PC tras
+cada uno). El PR #2 está cerrado como superseded y no se fusiona.
+Después de la aprobación de esta spec, los slices de la 019, en este
+orden, sobre la línea consolidada. El prerrequisito de M8/M9 ya
+existe: `RoadClass` (PR #13, rama `019-parser-vias`).
 
 ## Slice 1 — Pathfinder + avance dirigido
 
@@ -99,8 +106,9 @@ runtime, el sprite se pausa y avisa cerca de una vía primaria.
 - `tools/host-test/java/test/hosttest/SafeModeHostTest.java` (nuevo).
 
 **Tareas**
-1. Definir "vía peligrosa" (highway primaria/secundaria/troncal en
-   los datos OSM ya descargados) y el radio de seguridad.
+1. "Vía peligrosa" YA está definida: `RoadClass.isMajor()`
+   (motorway/trunk/primary/secondary, PR #13) sobre los datos OSM ya
+   descargados; este slice solo fija el radio de seguridad.
 2. Restricción del generador con host tests (nodo descartado si el
    tramo cruza vía primaria).
 3. Pausa en runtime + reanudación al alejarse.
@@ -145,5 +153,5 @@ revierte solo y el modo auto vuelve al mapa tras cada interacción.
   cuando declare destinos, M5 cambia solo el destino por defecto.
 - **008** (prueba destructiva + guardado Gen 1) y **007** (caminar el
   cuarto de Gen 1 en DMG): siguen en la cola, después de la ruta.
-- **020 slice 4** (timing fino CPU/PPU) y RTC MBC3: deudas de la
-  capa 1 que quedan tras el slice 3.
+- **RTC MBC3**: única deuda restante de la capa 1 (los slices 1–4 de
+  la 020 ya están hechos en host).

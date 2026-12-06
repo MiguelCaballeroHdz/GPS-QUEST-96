@@ -1,8 +1,12 @@
 # spec.md — 019 Ruta Maestra
 
-Estado: **BORRADOR** — escrita 2026-11-29, sesión dom 06:00. Pendiente de
-aprobación de Miguel. Ningún slice de código se ejecuta hasta que esté
-APROBADA (misma regla que `specs/009-b2-spawns/plan.md`).
+Estado: **BORRADOR** — escrita 2026-11-29, sesión dom 06:00;
+**revisada 2026-12-06** (sesión dom 06:00) contra la línea consolidada
+`004-slice-5` @ `da0e89c`: los slices 1–4 de la 020 ya están hechos en
+host (PRs #8/#9/#11/#12, gates POCO pendientes) y el prerrequisito de
+M8/M9 ya existe (`RoadClass`, PR #13). Pendiente de aprobación de
+Miguel. Ningún slice de código se ejecuta hasta que esté APROBADA
+(misma regla que `specs/009-b2-spawns/plan.md`).
 
 Origen: decisión de Miguel 2026-11-20 (gate POCO en calle: el GPS inyecta
 el D-Pad 1 a 1 y el sprite se pega a las paredes; cambiar el modelo) +
@@ -11,8 +15,11 @@ acercarse físicamente al siguiente nodo = avanzar la historia;
 retroceder = volver; checkpoints siempre fijos) + orden por capas del
 27 nov (la ruta es la capa 5, después de la emulación, el mapa, los
 sprites y los nodos). Sesión dom 29 nov 06:00: reorden completo + esta
-spec. El slice 3 de video (020) va ANTES que los slices de la 019:
-es el cierre de la capa 1, sobre la línea consolidada.
+spec. Los slices 1–4 de la 020 ya están hechos en host (cierre de la
+capa 1, PRs #8/#9/#11/#12): los slices de la 019 van DESPUÉS de la
+aprobación de esta spec, sobre la línea consolidada `004-slice-5` @
+`da0e89c` (host verificado 2026-12-06: C++ 330 comprobaciones, Java 678,
+0 fallos).
 
 ## 0. Principio rector
 
@@ -114,7 +121,7 @@ Con la 019:
   el jugador dirige como siempre. El camino solo conduce el D-Pad en
   `GPS_REAL`.
 - El escritor único del joypad no cambia: sigue habiendo un solo
-  `updateJoypad()` (`MainActivity.java:2584`); el camino es un
+  `updateJoypad()` (`MainActivity.java:2700`); el camino es un
   productor más de dirección, no un segundo escritor.
 
 ### 3.4 El camino (pathfinder)
@@ -169,10 +176,13 @@ Dos partes, como se decidió el 20 nov:
    generador de rutas (`RouteGenerator`): al colocar un nodo, si el
    tramo desde el nodo anterior cruza una vía clasificada como
    primaria/secundaria/troncal en los datos OSM que la app ya descarga
-   (la clasificación `HIGHWAY` ya existe), se descarta ese anclaje y
-   se busca otro. Caminar por calles residenciales y cruzar por pasos
-   peatonales no es cruzar una calle peligrosa: la restricción es
-   sobre vías primarias, no sobre cualquier cruce.
+   (la clasificación ya existe: `RoadClass` en `OsmDataFetcher`,
+   `MOTORWAY/TRUNK/PRIMARY/SECONDARY/...` con `isMajor()` para
+   motorway/trunk/primary/secondary — PR #13, rama `019-parser-vias`),
+   se descarta ese anclaje y se busca otro. Caminar por calles
+   residenciales y cruzar por pasos peatonales no es cruzar una calle
+   peligrosa: la restricción es sobre vías primarias, no sobre
+   cualquier cruce.
 2. **Runtime:** si el fix GPS cae sobre o junto a una vía primaria /
    secundaria / troncal (distancia al eje de la vía menor que el radio
    de seguridad), el sprite se pausa y la app avisa: "Espera, camina
@@ -182,7 +192,7 @@ Dos partes, como se decidió el 20 nov:
 
 ### 3.7 Contrato de modo
 
-Estados (lo que ya existe, 016 slice 4, `MainActivity:3078`):
+Estados (lo que ya existe, 016 slice 4, `MainActivity:3212-3223`):
 
 - `onEmulatorStateChanged`: `BATTLE` → pantalla completa,
   `MAP` → vista de mapa. `INTRO`/`BOOT` no abren el mapa;
@@ -193,7 +203,8 @@ Lo que falta y define esta spec (M10):
 - **Dos modos de vista, explícitos:** `MODO_MAPA_AUTO` (por defecto
   al activar el modo mapa en Ajustes) y `MODO_EMULADOR_MANUAL`
   (elegido por el jugador con el conmutador de vista,
-  `MainActivity:2149`).
+  `btnModeSwitch` / `setupModeSwitch`, `MainActivity:2932`; la
+  elección persiste en la pref `view_ppu_full`, `:1799`).
 - **Blindaje:** en `MODO_EMULADOR_MANUAL`, ningún cambio de estado
   del emulador cambia la vista. El jugador eligió el emulador y el
   emulador no lo revierte. Solo el jugador vuelve al mapa.
@@ -298,9 +309,10 @@ después es un cambio de una línea.
 11. Modo manual blindado: con el emulador manual elegido, entrar en
     batalla no saca al jugador del emulador; en modo auto, al terminar
     la batalla vuelve al mapa solo.
-12. Gate 009 (desbloqueado por el fix `b071f547` de esta sesión):
-    encuentro real en ruta 29 con especie/nivel de la tabla; sin
-    encuentro en interiores; guardado intacto.
+12. Gate 009 (el fix `b071f547` ya vive en la línea consolidada
+    `004-slice-5` @ `1a3ddd0`, fusionado el 2 dic): encuentro real en
+    ruta 29 con especie/nivel de la tabla; sin encuentro en
+    interiores; guardado intacto.
 
 ## 7. Fuera de alcance
 
@@ -308,8 +320,9 @@ después es un cambio de una línea.
   destino por defecto, sin tocar el camino).
 - 008 guardado Gen 1 y prueba destructiva (`pm clear`).
 - 007 caminar el cuarto de Gen 1 en DMG.
-- 020 slice 3 video (triple-búfer + vsync): va ANTES que los slices
-  de la 019, como cierre de la capa 1.
+- 020 slices 3 (video, triple-búfer + vsync) y 4 (timing fino): HECHOS
+  en host (PRs #11 y #12); fuera de esta spec, solo quedan sus gates
+  POCO. Deuda restante de la capa 1: RTC MBC3.
 - Nombres de calles o etiquetas en el mapa (018 D1: cero texto).
 - Cambiar la pantalla del emulador (BATTLE/pantalla completa) salvo
   lo que manda M10.
@@ -320,35 +333,46 @@ después es un cambio de una línea.
 ## 8. Dependencias
 
 - **004** — cerrada en host (slices 3, 4, 5, 6b). Base de la ruta.
-- **009 slice 3** — disparo fiel por paso real. Su gate POCO quedó
-  desbloqueado por el fix de enlace de esta sesión (commit
-  `b071f547` en `009-slice-3`: `wild_routine.cpp` en `CMakeLists.txt`).
+- **009 slice 3** — disparo fiel por paso real (fusionado, PR #4;
+  consolidado en `004-slice-5` @ `1a3ddd0` con el fix de enlace
+  `b071f547`: `wild_routine.cpp` en `CMakeLists.txt`). Su gate POCO
+  sigue pendiente (sesión de calle, criterio 12).
 - **016** — estado del emulador (`BOOT/INTRO/MAP/BATTLE/MENU/PAUSE`)
   e identidad de mapa por perfil.
 - **017/018** — avatar propio y mapa ilustrado (el destino se elige
   sobre el pergamino, sin texto).
-- **020 slices 1–2** — audio real (APU + AudioTrack). El slice 3
-  (video) va antes que la 019.
+- **020 slices 1–4** — emulación pulida en host: slice 1 APU (PR #8),
+  slice 2 audio Java (PR #9), slice 3 video (PR #11), slice 4 timing
+  fino (PR #12). Capa 1 cerrada en host; solo quedan los gates POCO.
+- **019-parser-vias** — clasificación vial `RoadClass` en
+  `OsmDataFetcher` (PR #13, rama basada en `004-slice-5`):
+  prerrequisito de M8/M9 ya hecho; los slices de la 019 lo usan, no
+  lo definen.
 - **015 B4/B5** — verdad GPS (`WalkFilter`, pausa a más de 7 km/h) y
   geovalla de agua (fuerza Modo Sofá a menos de 20 m).
 
-## 9. Notas de implementación — lo que ya existe (verificado 2026-11-29)
+## 9. Notas de implementación — lo que ya existe (verificado 2026-11-29;
+re-verificado 2026-12-06 sobre la línea consolidada `004-slice-5` @
+`da0e89c`, host C++ 330 / Java 678 comprobaciones, 0 fallos)
 
 - `GameEngine.maybeAdvanceRoute` guarda el progreso en cada cambio
-  (`GameEngine.java:460-466`); la restauración al cargar la ROM está
-  en `setRoute` (`:499-511`). La 019 lo audita y lo convierte en
-  contrato, no lo reescribe.
+  (`GameEngine.java:472`); la restauración al cargar la ROM está
+  en `setRoute` (`:550-575`: carga `progress_<rom_key>.json`, progreso
+  inválido se rechaza con aviso y se empieza en 0). La 019 lo audita
+  y lo convierte en contrato, no lo reescribe.
 - `MainActivity.onEmulatorStateChanged` reacciona a `BATTLE`/`MAP`
-  (`MainActivity.java:3078-3090`); el blindaje del modo manual NO
+  (`MainActivity.java:3212`); el blindaje del modo manual NO
   existe: hoy cualquier cambio de estado cambia la vista.
-- `MainActivity.applyJoypadFromBearing` (`:2507`) es el conductor GPS
-  1:1 actual; lo sustituye el camino en el slice 1. El joystick
-  manual y el escritor único `updateJoypad()` (`:2584`) no se tocan.
+- `MainActivity.applyJoypadFromBearing` (`:2601`, llamada en `:2591`)
+  es el conductor GPS 1:1 actual; lo sustituye el camino en el slice
+  1. El joystick manual y el escritor único `updateJoypad()` (`:2700`)
+  no se tocan.
 - `ControlModeManager`: modos `GPS_REAL`/`SOFA`; la geovalla de agua
-  fuerza Sofá; sin GPS fuerza Sofá.
-- `GameEngine.onRealStep` (`:545`) recibe el paso del podómetro solo
+  fuerza Sofá a menos de 20 m; sin GPS fuerza Sofá.
+- `GameEngine.onRealStep` (`:642`) recibe el paso del podómetro solo
   en `GPS_REAL`; ahí cuelga el disparo 009 y colgará el avance por el
   camino.
-- No hay pathfinding en el árbol (grep 2026-11-29: cero menciones de
-  `pathfind`/`AStar`/`BFS` en `app/src` y `specs/`).
+- No hay pathfinding en el árbol (grep 2026-12-06 sobre la línea
+  consolidada: cero menciones de `pathfind`/`AStar`/`BFS` en `app/src`;
+  la única mención en `specs/` es el diagnóstico de la 020).
 - `map_id` provisional: `RouteValidator.mapIdOf` (una sola función).
