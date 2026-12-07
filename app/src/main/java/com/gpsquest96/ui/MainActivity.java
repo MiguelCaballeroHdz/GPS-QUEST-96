@@ -54,6 +54,7 @@ import com.gpsquest96.gps.OsmAccumulator;
 import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.Route;
 import com.gpsquest96.route.RouteAutoAction;
@@ -2586,10 +2587,18 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (gameRenderer != null && fix.hasSpeed() && fix.getSpeed() > 0.5f) {
             float bearing = fix.hasBearing() ? fix.getBearing() : 180f;
             gameRenderer.noteMovement(bearing);
-            // VISION.md: caminar tÃº mueve al personaje del juego (hÃ­brido).
+            // VISION.md: caminar tú mueve al personaje del juego (híbrido).
             // El bearing GPS se traduce a la cruceta de la ROM.
-            applyJoypadFromBearing(bearing);
-        } else {
+            // Spec 019, slice 1 (transición): con camino activo, el rumbo
+            // NO pisa la cruceta: la llevan los pasos (onPathDirection).
+            // Sin camino, el conductor por rumbo sigue como antes, para
+            // no dejar el GPS sin conductor hasta que la 005 pinne la
+            // rejilla de colisión. Cuando la rejilla exista, este
+            // fallback se retira y el camino será el único conductor GPS.
+            if (gameEngine == null || !gameEngine.hasActivePath()) {
+                applyJoypadFromBearing(bearing);
+            }
+        } else if (gameEngine == null || !gameEngine.hasActivePath()) {
             releaseJoypad();
         }
     }
@@ -2816,6 +2825,33 @@ public class MainActivity extends Activity implements SensorEventListener {
             setDirBits(0xF0);
         }
     };
+
+    // ═══════════════════════════════════════════════════════════════
+    // Spec 019, slice 1: el camino conduce el D-Pad en GPS_REAL (M3).
+    // Un paso real = una dirección = una casilla: la dirección se pulsa
+    // y se suelta sola a los PATH_PRESS_MS (un paso del juego son ~16
+    // frames ≈ 270 ms). Si llega otro paso antes, se cancela la suelta
+    // y se pulsa la dirección nueva. El joystick manual y updateJoypad()
+    // no se tocan: el camino es un productor más, no otro escritor.
+    // ═══════════════════════════════════════════════════════════════
+    /** Pulso de cruceta por paso del camino (ms). */
+    private static final long PATH_PRESS_MS = 350L;
+
+    /** Suelta la dirección del camino (solo cruceta, no los botones). */
+    private final Runnable pathDirectionRelease = new Runnable() {
+        @Override
+        public void run() {
+            setDirBits(0xF0);
+        }
+    };
+
+    /** Pulsa una dirección del camino y programa su suelta. */
+    private void pressPathDirection(Pathfinder.Direction direction) {
+        if (hudHandler == null) return;
+        hudHandler.removeCallbacks(pathDirectionRelease);
+        setDirBits(direction.dirBits());
+        hudHandler.postDelayed(pathDirectionRelease, PATH_PRESS_MS);
+    }
 
     /** Un tick de la secuencia anti-atasco. */
     private final Runnable routeAutoActionTick = new Runnable() {
@@ -3292,6 +3328,16 @@ public class MainActivity extends Activity implements SensorEventListener {
                         + "): hazlo a mano en Modo Sofá");
                 Log.i("GameEngine", "004 nodo " + nodeIndex + " (" + action + ") -> Modo Sofá");
             }
+        }
+
+        @Override
+        public void onPathDirection(final Pathfinder.Direction direction) {
+            // Spec 019, slice 1 (M3): ya llega en el hilo principal
+            // (GameEngine lo publica ahí). Un paso real = una dirección
+            // del camino = una casilla: se pulsa y se suelta a los
+            // PATH_PRESS_MS, sin esperar al siguiente paso.
+            if (direction == null) return;
+            pressPathDirection(direction);
         }
     };
 

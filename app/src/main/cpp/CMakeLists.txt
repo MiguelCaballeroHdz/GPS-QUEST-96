@@ -17,6 +17,7 @@ add_library(gpsquest96 SHARED
     core/apu.cpp
     core/wild_table.cpp
     core/wild_routine.cpp
+    core/collision.cpp
     renderer/shader.cpp
     renderer/texture.cpp
     renderer/renderer.cpp

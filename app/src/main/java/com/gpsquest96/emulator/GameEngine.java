@@ -9,6 +9,9 @@ import com.gpsquest96.bluetooth.AccessoryGattService;
 import com.gpsquest96.gps.GeofenceManager;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.CollisionGrid;
+import com.gpsquest96.route.PathFollower;
+import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.Route;
 import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteFormatException;
@@ -77,6 +80,14 @@ public class GameEngine {
     // unico que puede avanzar la CPU del juego. Un booleano basta: los
     // pasos que llegan antes del siguiente frame colapsan en un intento.
     private volatile boolean pendingWildEncounter = false;
+
+    // Spec 019, slice 1: camino activo (Pathfinder + PathFollower). Lo
+    // escribe el hilo principal (setPathDestination/clearPath) y lo consume
+    // el hilo del sensor (onRealStep): el candado evita que un cambio de
+    // destino a mitad de paso deje el índice a medias. Volatile: la UI lee
+    // hasActivePath() para no pisar la cruceta con el rumbo.
+    private volatile PathFollower pathFollower;
+    private final Object pathLock = new Object();
     private int[] eventFlags = new int[256]; // Variables de progreso (RULES.md Ã‚Â§4)
 
     // Spec 004, slice 4: avance monotónico (R5, R6, R8). El progreso
@@ -146,6 +157,17 @@ public class GameEngine {
          * actualizar la línea de ruta.
          */
         default void onRouteNodeSkipped(int nodeIndex) {
+        }
+
+        /**
+         * Spec 019, slice 1: un paso real consumió una dirección del
+         * camino (M3). Método default para que los implementadores
+         * existentes sigan compilando; MainActivity lo implementa
+         * pulsando esa dirección en el D-Pad (un paso = una casilla).
+         * El camino es un productor más de dirección, no un segundo
+         * escritor: sigue habiendo un solo updateJoypad().
+         */
+        default void onPathDirection(Pathfinder.Direction direction) {
         }
     }
 
@@ -627,6 +649,56 @@ public class GameEngine {
     private int lastEvaluatedStep = 0;
 
     /**
+     * Spec 019, slice 1: fija el destino del camino (casilla del mapa
+     * actual) y calcula el camino con el Pathfinder. El destino lo elige
+     * el jugador (M5); por defecto, el siguiente nodo cuando la 005
+     * declare destinos reales. Sin rejilla validada no hay camino (M4).
+     * La casilla del jugador es la que devuelve getCurrentMap() (y,x).
+     * PROVISIONAL: si el volcado 005 muestra que 0xDCB7/0xDCB8 son
+     * bloques (4x4 casillas) y no casillas, el origen se convierte aquí
+     * (bloque*4+2) en una sola línea.
+     *
+     * @return true si hay camino activo al destino.
+     */
+    public boolean setPathDestination(int tileX, int tileY) {
+        if (emulatorBridge == null) return false;
+        int[] map = emulatorBridge.getCurrentMap();
+        if (map == null || map.length < 4) return false;
+        CollisionGrid grid = emulatorBridge.getCollisionGrid(map[0], map[1]);
+        if (grid == null) {
+            Log.i(TAG, "019 sin rejilla de colisión para " + map[0] + "/" + map[1]
+                    + " (M4: sin camino)");
+            return false;
+        }
+        java.util.List<Pathfinder.Direction> path = Pathfinder.findPath(
+                grid, map[3], map[2], tileX, tileY);
+        if (path.isEmpty()) {
+            Log.i(TAG, "019 sin camino de (" + map[3] + "," + map[2]
+                    + ") a (" + tileX + "," + tileY + ") (M4)");
+            return false;
+        }
+        synchronized (pathLock) {
+            pathFollower = new PathFollower(grid, path, map[3], map[2], tileX, tileY);
+        }
+        Log.i(TAG, "019 camino activo: " + path.size() + " pasos a ("
+                + tileX + "," + tileY + ") en " + map[0] + "/" + map[1]);
+        return true;
+    }
+
+    /** Spec 019, slice 1: limpia el camino activo, si lo hay. */
+    public void clearPath() {
+        synchronized (pathLock) {
+            pathFollower = null;
+        }
+    }
+
+    /** Spec 019, slice 1: true si hay un camino activo sin terminar. */
+    public boolean hasActivePath() {
+        PathFollower follower = pathFollower;
+        return follower != null && !follower.isFinished();
+    }
+
+    /**
      * Disparo fiel por paso real (spec 009, slice 3).
      *
      * Se llama desde el podometro (MainActivity, solo GPS_REAL y
@@ -655,14 +727,57 @@ public class GameEngine {
             return false; // RF-04: solo en GPS_REAL, nunca en SOFA.
         }
         int[] map = emulatorBridge.getCurrentMap();
-        if (map == null || map.length < 2) return false;
+        if (map == null || map.length < 4) return false;
         WildEncounterGate.Decision decision = WildEncounterGate.decide(
                 currentState == EmulatorState.MAP,
                 emulatorBridge.getWildTable(map[0], map[1]) != null,
                 saveManager != null && saveManager.isInTruce());
-        if (decision != WildEncounterGate.Decision.ALLOW) return false;
-        pendingWildEncounter = true;
-        return true;
+        if (decision == WildEncounterGate.Decision.ALLOW) {
+            pendingWildEncounter = true;
+        }
+        // Spec 019, slice 1: un paso real = una dirección del camino (M3).
+        // El camino avanza aunque la puerta de encuentro diga que no: el
+        // sprite camina igual; solo el encuentro se encola o no.
+        consumePathStep(map);
+        return decision == WildEncounterGate.Decision.ALLOW;
+    }
+
+    /**
+     * Spec 019, slice 1: consume una dirección del camino por paso real
+     * (M3) y la entrega al listener en el hilo principal, que la inyecta
+     * en el D-Pad (MainActivity.onPathDirection). Sin camino no hay avance
+     * por GPS: el sprite espera. Si el mapa cambió, el camino muere
+     * (recálculo al cambiar de mapa, §3.4).
+     */
+    private void consumePathStep(int[] map) {
+        Pathfinder.Direction direction;
+        synchronized (pathLock) {
+            if (pathFollower == null) return;
+            if (pathFollower.isStaleForMap(map[0], map[1])) {
+                Log.i(TAG, "019 camino obsoleto por cambio de mapa "
+                        + map[0] + "/" + map[1] + ", se limpia");
+                pathFollower = null;
+                return;
+            }
+            pathFollower.noteRomPosition(map[3], map[2], System.currentTimeMillis());
+            direction = pathFollower.consumeStep();
+            if (direction == null && pathFollower.isFinished()) {
+                Log.i(TAG, "019 destino alcanzado ("
+                        + pathFollower.destX() + "," + pathFollower.destY() + ")");
+                pathFollower = null;
+            }
+        }
+        if (direction != null && listener != null) {
+            final Pathfinder.Direction dir = direction;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onPathDirection(dir);
+                    }
+                }
+            });
+        }
     }
 
     /**

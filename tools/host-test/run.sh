@@ -3,7 +3,8 @@
 # Compila con g++ los .cpp REALES del core contra los stubs de
 # tools/host-test/stub (android/log.h, renderer/renderer.h) y ejecuta:
 #   test_mmu, test_sav, test_cgb_ppu, test_lr35902, test_wildtable,
-#   test_apu (diagnóstico APU, spec 020) y test_timing (cadencia PPU).
+#   test_apu (diagnóstico APU, spec 020), test_timing (cadencia PPU) y
+#   test_collision (rejilla de colisión, spec 019 slice 1).
 # Uso: sh tools/host-test/run.sh   (sale con 1 al primer test que falle)
 set -e
 
@@ -20,6 +21,7 @@ COMMON="$SRC/core/mmu.cpp $SRC/core/mbc.cpp $SRC/core/rom_loader.cpp $SRC/core/a
 COMMON_PPU="$COMMON $SRC/core/ppu.cpp"
 COMMON_CPU="$COMMON_PPU $SRC/core/cpu.cpp"
 COMMON_WILD="$COMMON $SRC/core/wild_table.cpp $SRC/core/wild_routine.cpp"
+COMMON_COLL="$COMMON $SRC/core/collision.cpp"
 
 echo "== test_mmu =="
 $CXX $CXXFLAGS "$ROOT/tools/host-test/test_mmu.cpp" $COMMON -o "$OUT/test_mmu"
@@ -38,6 +40,8 @@ else
   # El test vive en el PR #4 (009-slice-3); aquí se salta sin fallar.
   echo "SKIP test_wildtable: sin core/wild_routine.cpp en esta base"
 fi
+echo "== test_collision =="
+$CXX $CXXFLAGS "$ROOT/tools/host-test/test_collision.cpp" $COMMON_COLL -o "$OUT/test_collision"
 echo "== test_apu =="
 $CXX $CXXFLAGS "$ROOT/tools/host-test/test_apu.cpp" "$SRC/core/apu.cpp" -o "$OUT/test_apu"
 echo "== test_timing =="
@@ -48,6 +52,7 @@ $CXX $CXXFLAGS "$ROOT/tools/host-test/test_timing.cpp" $COMMON_PPU -o "$OUT/test
 "$OUT/test_cgb_ppu"
 "$OUT/test_lr35902" "$OUT"
 if [ -f "$OUT/test_wildtable" ]; then "$OUT/test_wildtable" "$OUT"; fi
+"$OUT/test_collision" "$OUT"
 "$OUT/test_apu"
 "$OUT/test_timing"
 

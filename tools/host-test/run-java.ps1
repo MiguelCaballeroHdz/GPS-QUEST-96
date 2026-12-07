@@ -44,6 +44,10 @@ $sources = @($stubs) + @(
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteValidator.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgress.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteAutoAction.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionPermission.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionGrid.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\Pathfinder.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\PathFollower.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteBundle.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RomPositionReader.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgressTracker.java"),
@@ -60,6 +64,8 @@ $sources = @($stubs) + @(
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteValidatorHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteProgressHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteAutoActionHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\PathfinderHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\PathFollowerHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteBundleHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\IllustratedMapHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\SpriteExtractorHostTest.java"),
@@ -102,6 +108,16 @@ if ($code -eq 0) {
 
 if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" hosttest.RouteAutoActionHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.PathfinderHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.PathFollowerHostTest
     $code = $LASTEXITCODE
 }
 

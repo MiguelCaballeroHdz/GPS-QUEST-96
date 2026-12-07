@@ -4,6 +4,7 @@
 #   test_cgb_ppu: render CGB (paletas, bancos, flips, prioridad, OPRI, ventana).
 #   test_lr35902: CPU mínimo + STOP + DIV/TIMA en doble velocidad.
 #   test_wildtable: tablas de encuentro de Gen 2 (sintéticas + ROM real opcional).
+#   test_collision: rejilla de colisión (spec 019 slice 1).
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -30,6 +31,7 @@ $common = "`"$src\core\mmu.cpp`" `"$src\core\mbc.cpp`" `"$src\core\rom_loader.cp
 $commonPpu = "$common `"$src\core\ppu.cpp`""
 $commonCpu = "$commonPpu `"$src\core\cpu.cpp`""
 $commonWild = "$common `"$src\core\wild_table.cpp`" `"${src}\core\wild_routine.cpp`""
+$commonColl = "$common `"$src\core\collision.cpp`""
 
 $compileMmu = "`"$devcmd`" -arch=x64 -no_logo && cd /d `"$out`" && " +
               "cl /nologo /std:c++17 /EHsc " +
@@ -55,6 +57,11 @@ $compileWild = "`"$devcmd`" -arch=x64 -no_logo && cd /d `"$out`" && " +
                "cl /nologo /std:c++17 /EHsc " +
                "/I`"$PSScriptRoot\stub`" /I`"$src`" " +
                "`"$PSScriptRoot\test_wildtable.cpp`" $commonWild /Fe:test_wildtable.exe"
+
+$compileColl = "`"$devcmd`" -arch=x64 -no_logo && cd /d `"$out`" && " +
+               "cl /nologo /std:c++17 /EHsc " +
+               "/I`"$PSScriptRoot\stub`" /I`"$src`" " +
+               "`"$PSScriptRoot\test_collision.cpp`" $commonColl /Fe:test_collision.exe"
 
 # cl escribe avisos por stderr; con Stop, PowerShell los trataría como excepción.
 $ErrorActionPreference = "Continue"
@@ -84,6 +91,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "La compilación de test_wildtable falló."
 }
 
+cmd /c $compileColl
+if ($LASTEXITCODE -ne 0) {
+    throw "La compilación de test_collision falló."
+}
+
 & (Join-Path $out "test_mmu.exe")
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
@@ -105,4 +117,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 & (Join-Path $out "test_wildtable.exe") $out
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+& (Join-Path $out "test_collision.exe") $out
 exit $LASTEXITCODE

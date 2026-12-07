@@ -5,6 +5,7 @@
 #include "core/ppu.h"
 #include "core/wild_table.h"
 #include "core/wild_routine.h"
+#include "core/collision.h"
 #include "renderer/renderer.h"
 
 #include <android/log.h>
@@ -19,7 +20,7 @@
 // Huella del Ã¡rbol compilado: se imprime en cada nativeOpenRom para saber
 // en POCO EXACTAMENTE quÃ© cÃ³digo corre (fin de los "APK rancio" ambiguos).
 // Formato: fecha + slices incluidos. Actualizar al tocar el core.
-#define BUILD_TAG "2026-11-18+spec009-slice3+spec004-slice5"
+#define BUILD_TAG "2026-11-18+spec009-slice3+spec004-slice5+spec019-slice1"
 
 // Instancia global del cargador (simplificado para esta fase)
 static gpsquest96::RomLoader g_romLoader;
@@ -47,6 +48,7 @@ static gpsquest96::WildTableReader g_wildTable;
 static gpsquest96::WildRoutineLocator g_wildRoutine;
 static gpsquest96::WildRoutineInfo g_wildRoutineInfo;
 static bool g_wildRoutineLocated = false;
+static gpsquest96::CollisionReader g_collision;
 
 // Todas las definiciones JNI con linkage C: sin esto el compilador C++
 // mangled los sÃ­mbolos y Dalvik/ART no los encuentra (UnsatisfiedLinkError).
@@ -78,6 +80,7 @@ Java_com_gpsquest96_emulator_EmulatorBridge_nativeOpenRom(
         g_wildRoutine.clear();
         g_wildRoutineLocated = false;
         g_wildTable.clear();
+        g_collision.clear();
     }
 
     LOGI("BUILD %s", BUILD_TAG);
@@ -382,6 +385,57 @@ Java_com_gpsquest96_emulator_EmulatorBridge_nativeGetWildTable(
          table.entryOffset, table.tableEntryCount, table.rates[0],
          table.rates[1], table.rates[2]);
 
+    jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (result == nullptr) {
+        return nullptr;
+    }
+    env->SetIntArrayRegion(result, 0, static_cast<jsize>(values.size()),
+                           values.data());
+    return result;
+}
+
+/**
+ * Rejilla de colisión del mapa (spec 019, slice 1: solo lectura).
+ *
+ * Formato del int[] devuelto:
+ *   [0] width (casillas), [1] height (casillas),
+ *   [2..] un byte de colisión por casilla, por filas (y * width + x).
+ *
+ * Devuelve null si no hay ROM o si el lector no localizó una rejilla
+ * validada para ese mapa (M4: sin camino). Hoy el localizador aún no
+ * existe (pendiente del volcado 005): devuelve null siempre.
+ */
+JNIEXPORT jintArray JNICALL
+Java_com_gpsquest96_emulator_EmulatorBridge_nativeGetCollisionGrid(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jint group,
+        jint map) {
+
+    if (group < 1 || group > 26 || map < 1 || map > 255) {
+        return nullptr;
+    }
+    if (!g_romLoader.isOpen() || !g_collision.load(g_romLoader)) {
+        return nullptr;
+    }
+
+    gpsquest96::CollisionGridData grid;
+    if (g_collision.lookup(static_cast<uint8_t>(group),
+                           static_cast<uint8_t>(map), grid)
+            != gpsquest96::CollisionStatus::OK) {
+        LOGI("019 mapa %d/%d: sin rejilla de colisión validada (M4)", group, map);
+        return nullptr;
+    }
+
+    std::vector<jint> values;
+    values.reserve(static_cast<size_t>(2 + grid.cells.size()));
+    values.push_back(grid.width);
+    values.push_back(grid.height);
+    for (uint8_t cell : grid.cells) {
+        values.push_back(cell);
+    }
+
+    LOGI("019 mapa %d/%d: rejilla %ux%u", group, map, grid.width, grid.height);
     jintArray result = env->NewIntArray(static_cast<jsize>(values.size()));
     if (result == nullptr) {
         return nullptr;
