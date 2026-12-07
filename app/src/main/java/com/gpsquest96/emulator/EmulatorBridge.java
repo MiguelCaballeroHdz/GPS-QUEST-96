@@ -2,6 +2,8 @@ package com.gpsquest96.emulator;
 
 import android.util.Log;
 
+import com.gpsquest96.route.CollisionGrid;
+
 /**
  * Puente Java-NDK para el motor de emulaciÃ³n.
  * <p>
@@ -234,6 +236,40 @@ public class EmulatorBridge {
 
     public int[] getWildTable(int group, int map) {
         return getWildTable(group, map, WILD_KIND_AUTO);
+    }
+
+    /**
+     * Rejilla de colisión del mapa actual (spec 019, slice 1: solo lectura).
+     * La localiza el lector C++ ({@code core/collision.cpp}) en los datos
+     * del usuario; sin datos validados devuelve null (M4: sin camino).
+     *
+     * @param group grupo de mapa (wMapGroup)
+     * @param map   número de mapa (wMapNumber)
+     * @return la rejilla (width x height bytes de colisión, por filas),
+     *         o null si no hay ROM o no hay rejilla validada para ese mapa.
+     * Formato nativo: int[]{width, height, celda0, celda1, ...}.
+     */
+    public native int[] nativeGetCollisionGrid(int group, int map);
+
+    /** Wrapper tolerante: nunca crashea la UI si el .so no tiene la función. */
+    public CollisionGrid getCollisionGrid(int group, int map) {
+        try {
+            int[] raw = nativeGetCollisionGrid(group, map);
+            if (raw == null || raw.length < 2) return null;
+            int width = raw[0];
+            int height = raw[1];
+            if (width < 1 || height < 1 || raw.length < 2 + width * height) {
+                return null;
+            }
+            byte[] cells = new byte[width * height];
+            for (int i = 0; i < cells.length; i++) {
+                cells[i] = (byte) (raw[2 + i] & 0xFF);
+            }
+            return new CollisionGrid(group, map, width, height, cells);
+        } catch (Throwable t) {
+            Log.w(TAG, "Rejilla de colisión no disponible", t);
+            return null;
+        }
     }
 
     /**
