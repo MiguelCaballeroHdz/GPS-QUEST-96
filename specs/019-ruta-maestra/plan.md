@@ -1,13 +1,14 @@
 # plan.md — 019 Ruta Maestra
 
-Estado: **BORRADOR** — spec en `specs/019-ruta-maestra/spec.md`,
-escrita 2026-11-29, sesión dom 06:00. Pendiente de aprobación de
-Miguel. Ningún slice se ejecuta hasta que la spec esté APROBADA.
+Estado: **APROBADA 2026-12-06 22:06 por Miguel** — spec en
+`specs/019-ruta-maestra/spec.md`, escrita 2026-11-29, sesión dom 06:00.
+Los slices ya están desbloqueados.
 
-**Revisado 2026-12-06** (sesión dom 06:00): los slices 3 y 4 de la 020
-ya están hechos en host (PRs #11 y #12); el prerrequisito de M8/M9 ya
-existe (`RoadClass`, PR #13); la línea base es la consolidada
-`004-slice-5` @ `da0e89c` (host C++ 330 / Java 678, 0 fallos).
+**Actualizado 2026-12-07** (sesión lun 06:00): PR #13 fusionado por
+Miguel el 7 dic 04:15 UTC (merge `0293a40` en `004-slice-5`); slice 1
+hecho en host (rama `019-slice-1-pathfinder`, PR #14); la línea base es
+la consolidada `004-slice-5` @ `0293a40` (host C++ 347 / Java 768,
+0 fallos).
 
 Regla de congelamiento (27 nov): ningún slice nuevo sin una
 justificación de una línea y el OK de Miguel. Cada slice abajo trae la
@@ -19,13 +20,45 @@ suya.
 #8/#9/#11/#12, gates POCO pendientes) y consolidados en la línea
 `004-slice-5` @ `1a3ddd0` junto con la 009 slice 3 (PR #4, con el fix
 `b071f547`). Los merges #5, #4 y #7 ya están hechos; quedan abiertos
-#8 → #9 → #11 → #12 → #13 (limpieza posterior, con build en PC tras
+#8 → #9 → #11 → #12 (limpieza posterior, con build en PC tras
 cada uno). El PR #2 está cerrado como superseded y no se fusiona.
 Después de la aprobación de esta spec, los slices de la 019, en este
 orden, sobre la línea consolidada. El prerrequisito de M8/M9 ya
 existe: `RoadClass` (PR #13, rama `019-parser-vias`).
 
 ## Slice 1 — Pathfinder + avance dirigido
+
+**HECHO EN HOST 2026-12-07** (sesión lun 06:00): rama
+`019-slice-1-pathfinder`, PR #14 (`019-slice-1-pathfinder` →
+`004-slice-5`). Host verde: C++ 347 comprobaciones, Java 768,
+0 fallos (`PathfinderHostTest` 38 + `PathFollowerHostTest` 28 +
+`test_collision` 17, nuevas). `native_bridge.cpp` con
+`g++ -fsyntax-only`: solo los 2 errores preexistentes del stub
+Renderer. `javac` contra android.jar API 34: 122 errores antes y
+después, todos preexistentes (R, Material, androidx). Falta build en
+PC + gate POCO (criterios 6 y 8).
+
+**Hecho:** `Pathfinder.java` (BFS, `findPath` + `nearestWalkable`),
+`PathFollower.java` (un paso real = una dirección; señal de atasco
+>3 s para el slice 2), `CollisionGrid.java` +
+`CollisionPermission.java` (suelo $00 y hierba $18 transitables;
+pared $07 y agua $29 bloqueadas; lo demás bloquea, M4),
+`collision.{h,cpp}` + JNI `nativeGetCollisionGrid`,
+`GameEngine.setPathDestination`/`consumePathStep`,
+`MainActivity.onPathDirection` (pulso de cruceta 350 ms).
+`updateJoypad()` no se toca. Con camino activo el rumbo no pisa la
+cruceta; sin camino, el conductor por rumbo sigue (transición hasta
+que la 005 pinne la rejilla).
+
+**Bloqueado (no simulado):** el localizador de la rejilla
+(`GetCoordTileCollision` por firma + llamada controlada, patrón
+wild_routine) se pinna con el volcado POCO de la 005. Hoy `lookup()`
+devuelve NOT_FOUND (M4): en el dispositivo no hay camino todavía.
+El destino por defecto (siguiente nodo) también espera a la 005:
+ningún nodo tiene destino declarado hoy (004 §10: todos NO_DEST) y
+falta el mapeo real↔juego; el destino se fija explícito con
+`setPathDestination(tileX, tileY)` y el tap para elegir destino aún
+no está cableado.
 
 **Justificación (una línea):** sin camino, el GPS sigue siendo
 dirección 1:1 y el sprite se pega a la primera pared.

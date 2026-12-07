@@ -1,12 +1,13 @@
 # spec.md — 019 Ruta Maestra
 
-Estado: **BORRADOR** — escrita 2026-11-29, sesión dom 06:00;
-**revisada 2026-12-06** (sesión dom 06:00) contra la línea consolidada
-`004-slice-5` @ `da0e89c`: los slices 1–4 de la 020 ya están hechos en
-host (PRs #8/#9/#11/#12, gates POCO pendientes) y el prerrequisito de
-M8/M9 ya existe (`RoadClass`, PR #13). Pendiente de aprobación de
-Miguel. Ningún slice de código se ejecuta hasta que esté APROBADA
-(misma regla que `specs/009-b2-spawns/plan.md`).
+Estado: **APROBADA 2026-12-06 22:06 por Miguel** — escrita 2026-11-29,
+sesión dom 06:00; revisada 2026-12-06 (sesión dom 06:00) contra la línea
+consolidada `004-slice-5` @ `da0e89c`. Los slices 1–4 de la 020 ya están
+hechos en host (PRs #8/#9/#11/#12, gates POCO pendientes) y el
+prerrequisito de M8/M9 ya existe (`RoadClass`, PR #13, fusionado
+2026-12-07 04:15 UTC por Miguel; línea @ `0293a40`). Los slices de
+código ya están desbloqueados (misma regla que
+`specs/009-b2-spawns/plan.md`).
 
 Origen: decisión de Miguel 2026-11-20 (gate POCO en calle: el GPS inyecta
 el D-Pad 1 a 1 y el sprite se pega a las paredes; cambiar el modelo) +
@@ -16,10 +17,11 @@ retroceder = volver; checkpoints siempre fijos) + orden por capas del
 27 nov (la ruta es la capa 5, después de la emulación, el mapa, los
 sprites y los nodos). Sesión dom 29 nov 06:00: reorden completo + esta
 spec. Los slices 1–4 de la 020 ya están hechos en host (cierre de la
-capa 1, PRs #8/#9/#11/#12): los slices de la 019 van DESPUÉS de la
-aprobación de esta spec, sobre la línea consolidada `004-slice-5` @
-`da0e89c` (host verificado 2026-12-06: C++ 330 comprobaciones, Java 678,
-0 fallos).
+capa 1, PRs #8/#9/#11/#12): los slices de la 019 van sobre la línea
+consolidada `004-slice-5` @ `0293a40` (PR #13 fusionado 2026-12-07;
+host verificado 2026-12-07: C++ 347 comprobaciones, Java 768,
+0 fallos). Slice 1 hecho en host 2026-12-07 (rama
+`019-slice-1-pathfinder`, PR #14).
 
 ## 0. Principio rector
 
@@ -352,8 +354,8 @@ después es un cambio de una línea.
   geovalla de agua (fuerza Modo Sofá a menos de 20 m).
 
 ## 9. Notas de implementación — lo que ya existe (verificado 2026-11-29;
-re-verificado 2026-12-06 sobre la línea consolidada `004-slice-5` @
-`da0e89c`, host C++ 330 / Java 678 comprobaciones, 0 fallos)
+re-verificado 2026-12-07 sobre la línea consolidada `004-slice-5` @
+`0293a40`, host C++ 347 / Java 768 comprobaciones, 0 fallos)
 
 - `GameEngine.maybeAdvanceRoute` guarda el progreso en cada cambio
   (`GameEngine.java:472`); la restauración al cargar la ROM está
