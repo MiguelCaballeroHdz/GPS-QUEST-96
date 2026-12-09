@@ -56,6 +56,7 @@ import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
+import com.gpsquest96.route.UnstuckHandler;
 import com.gpsquest96.route.Route;
 import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteBundle;
@@ -96,6 +97,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     private GLSurfaceView glSurfaceView;
     private JoystickView joystickView;
     private Button btnModeSwitch;
+
+    // Spec 019, slice 2 (M7): botón Desatorar (un paso atrás por el
+    // camino). Solo visible con camino activo (updateUnstuckButton).
+    private Button btnUnstuck;
     private TextView tvModeIndicator;
     private TextView tvHudTime;
     private TextView tvHudSteps;
@@ -681,6 +686,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         initViews();
         setupJoystick();
         setupModeSwitch();
+        setupUnstuckButton();
         setupStartPanel();
         setupOverlayToggle();
         setupOverlayActions();
@@ -707,6 +713,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         joystickView = findViewById(R.id.joystick_view);
         btnModeSwitch = findViewById(R.id.btn_mode_switch);
+        btnUnstuck = findViewById(R.id.btn_unstuck);
         tvModeIndicator = findViewById(R.id.tv_mode_indicator);
         tvHudTime = findViewById(R.id.tv_hud_time);
         tvHudSteps = findViewById(R.id.tv_hud_steps);
@@ -2996,6 +3003,50 @@ public class MainActivity extends Activity implements SensorEventListener {
         });
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // Spec 019, slice 2 (M7): botón Desatorar. Un paso atrás por el
+    // camino sin caminar hacia atrás en la vida real, con enfriamiento
+    // de 5 s entre usos (UnstuckHandler). El botón solo se ve con camino
+    // activo: sin camino no hay paso atrás que dar.
+    // ═══════════════════════════════════════════════════════════════
+    private void setupUnstuckButton() {
+        btnUnstuck.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onUnstuckButtonPressed();
+            }
+        });
+    }
+
+    /** Visibilidad del botón Desatorar: solo con camino activo. */
+    private void updateUnstuckButton() {
+        if (btnUnstuck == null || gameEngine == null) return;
+        btnUnstuck.setVisibility(gameEngine.hasActivePath()
+                ? View.VISIBLE : View.GONE);
+    }
+
+    private void onUnstuckButtonPressed() {
+        if (gameEngine == null) return;
+        UnstuckHandler.ButtonPress press = gameEngine.pressUnstuckButton();
+        switch (press.outcome) {
+            case STEPPED_BACK:
+                // El mismo pulso de 350 ms del camino (un paso = una casilla).
+                pressPathDirection(press.direction);
+                break;
+            case COOLDOWN:
+                long secs = (press.cooldownRemainingMs + 999) / 1000;
+                showBlockMessage(getString(R.string.msg_unstuck_cooldown, secs));
+                break;
+            case NO_STEP:
+                showBlockMessage(getString(R.string.msg_unstuck_no_step));
+                break;
+            case NO_PATH:
+            default:
+                showBlockMessage(getString(R.string.msg_unstuck_no_path));
+                break;
+        }
+    }
+
     /**
      * Limpia teselas pendientes y reinicia el throttle al cambiar de modo.
      * Evita arrastrar descargas del modo anterior al hilo GL.
@@ -3061,6 +3112,9 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
+        // Spec 019, slice 2 (M7): el botón Desatorar solo se ve con
+        // camino activo; el HUD lo refresca cada segundo.
+        updateUnstuckButton();
         // Spec 004 slice 3: doble validacion en modo lectura (no escribe progreso).
         sampleRouteProgress();
     }
@@ -3338,6 +3392,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             // PATH_PRESS_MS, sin esperar al siguiente paso.
             if (direction == null) return;
             pressPathDirection(direction);
+        }
+
+        @Override
+        public void onPathPaused() {
+            // Spec 019, slice 2 (M6): atascado sin salida; el camino ya
+            // se limpió y el sprite está en pausa hasta pulsar Desatorar
+            // o fijar otro destino. Ya llega en el hilo principal.
+            showBlockMessage(getString(R.string.msg_unstuck_paused));
         }
     };
 

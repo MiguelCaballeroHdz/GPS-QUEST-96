@@ -39,6 +39,7 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/CollisionGrid.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/Pathfinder.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/PathFollower.java" \
+    "$ROOT/app/src/main/java/com/gpsquest96/route/UnstuckHandler.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/emulator/WildEncounterGate.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/RouteBundle.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/render/SpriteExtractor.java" \
@@ -57,6 +58,7 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteAutoActionHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/PathfinderHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/PathFollowerHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/UnstuckHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/WildEncounterGateHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteBundleHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/IllustratedMapHostTest.java" \
@@ -75,6 +77,7 @@ $JAVA -cp "$CP" hosttest.RouteEscapeHostTest
 $JAVA -cp "$CP" hosttest.RouteAutoActionHostTest
 $JAVA -cp "$CP" hosttest.PathfinderHostTest
 $JAVA -cp "$CP" hosttest.PathFollowerHostTest
+$JAVA -cp "$CP" hosttest.UnstuckHostTest
 $JAVA -cp "$CP" hosttest.WildEncounterGateHostTest
 $JAVA -cp "$CP" hosttest.RouteBundleHostTest
 $JAVA -cp "$CP" hosttest.IllustratedMapHostTest
