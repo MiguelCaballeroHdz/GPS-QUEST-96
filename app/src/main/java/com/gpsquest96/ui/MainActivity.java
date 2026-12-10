@@ -648,6 +648,15 @@ public class MainActivity extends Activity implements SensorEventListener {
             public void onData(java.util.List<OsmDataFetcher.OsmElement> elements,
                     double centerLat, double centerLon) {
                 refreshAtlasSnapshot();
+                // Respuesta válida pero sin elementos (celda vacía o todo el
+                // recorte fuera): no se reconstruye la escena para no borrar la
+                // última buena. Antes un vacío transitorio dejaba el mapa en
+                // pergamino y, con la poda por centro, podía vaciar el acumulador.
+                if (elements == null || elements.isEmpty()) {
+                    lastOsmStatus = "Red: sin datos · tiles:" + lastAtlasTiles;
+                    refreshOsmStatusLine();
+                    return;
+                }
                 java.util.List<OsmDataFetcher.OsmElement> merged;
                 synchronized (osmLock) {
                     osmAccumulated = OsmAccumulator.merge(osmAccumulated, elements, 6000,
@@ -658,7 +667,13 @@ public class MainActivity extends Activity implements SensorEventListener {
                         + " elem · tiles:" + lastAtlasTiles;
                 lastOsmDataLat = centerLat;
                 lastOsmDataLon = centerLon;
-                if (gameRenderer != null) gameRenderer.feedOsmData(merged, centerLat, centerLon);
+                if (gameRenderer != null) {
+                    // Con datos válidos sí se mueve la cámara: escena y cámara
+                    // quedan alineadas en el mismo centro (evita el pergamino
+                    // cuando el centro pedido estaba lejos de la escena).
+                    gameRenderer.setMapCenter(centerLat, centerLon);
+                    gameRenderer.feedOsmData(merged, centerLat, centerLon);
+                }
                 syncWaterGeofences(elements);
                 regenerateRouteIfAnchored();
                 refreshOsmStatusLine();
@@ -2629,7 +2644,17 @@ public class MainActivity extends Activity implements SensorEventListener {
      * pintor ilustrado sobre los datos de vector del corredor).
      */
     private void requestMapData(double lat, double lon) {
-        if (gameRenderer != null) gameRenderer.setMapCenter(lat, lon);
+        // No mover la cámara a un centro que la escena actual no cubre. Un
+        // cambio de modo o un salto de GPS la alejaba >1,2 km y el mapa se
+        // quedaba en pergamino hasta que llegaran datos (que pueden no llegar
+        // si Overpass está caído). Dentro del alcance se mueve ya (slide
+        // normal); fuera, se espera al onData exitoso (ver onData → setMapCenter).
+        if (gameRenderer != null && gameRenderer.canRecenter(lat, lon)) {
+            gameRenderer.setMapCenter(lat, lon);
+        } else if (gameRenderer != null && gameRenderer.hasScene()) {
+            Log.i("GameEngine", "Cámara sin mover: centro fuera de la escena ("
+                    + lat + ", " + lon + ")");
+        }
         requestOsmData(lat, lon);
     }
 
@@ -3678,6 +3703,29 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void setMapCenter(double lat, double lon) {
             mapLat = lat;
             mapLon = lon;
+        }
+
+        /**
+         * ¿Se puede mover la cámara a este centro sin salir de la escena actual?
+         * <p>
+         * La escena cubre ±{@code CULL_HALF_M}; más lejos, el mapa se ve en
+         * pergamino hasta que llegue data para el nuevo centro. Se compara con
+         * el último OSM aplicado (centro real de la escena), no con la cámara.
+         * Sin escena (arranque en frío) devuelve false: la primera data fija
+         * el centro.
+         */
+        public boolean canRecenter(double lat, double lon) {
+            if (osmCenterLat == 0.0 && osmCenterLon == 0.0) return false;
+            double dLat = (lat - osmCenterLat) * 111320.0;
+            double dLon = (lon - osmCenterLon) * 111320.0
+                    * Math.cos(Math.toRadians(lat));
+            double d = Math.sqrt(dLat * dLat + dLon * dLon);
+            return d <= com.gpsquest96.render.IllustratedMap.CULL_HALF_M * 0.9;
+        }
+
+        /** ¿Hay ya una escena aplicada? (centro OSM conocido y distinto de 0,0). */
+        public boolean hasScene() {
+            return osmCenterLat != 0.0 || osmCenterLon != 0.0;
         }
 
         /**
