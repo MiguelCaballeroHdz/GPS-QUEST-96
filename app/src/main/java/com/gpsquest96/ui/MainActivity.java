@@ -3018,6 +3018,24 @@ public class MainActivity extends Activity implements SensorEventListener {
         });
     }
 
+    /**
+     * Spec 019, slice 3 (M9): evalúa el Modo Seguro con el último fix
+     * real y el acumulador OSM ya en memoria. Sin fix o sin datos no
+     * pasa nada (nunca se inventa una pausa, M4). La transición la
+     * anuncia GameEngine por onSafeModeChanged.
+     */
+    private void updateSafeMode() {
+        if (gameEngine == null) return;
+        android.location.Location fix = getLastLocationFix();
+        if (fix == null) return;
+        java.util.List<OsmDataFetcher.OsmElement> snapshot;
+        synchronized (osmLock) {
+            snapshot = osmAccumulated;
+        }
+        if (snapshot == null || snapshot.isEmpty()) return;
+        gameEngine.updateSafeMode(fix.getLatitude(), fix.getLongitude(), snapshot);
+    }
+
     /** Visibilidad del botón Desatorar: solo con camino activo. */
     private void updateUnstuckButton() {
         if (btnUnstuck == null || gameEngine == null) return;
@@ -3039,6 +3057,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 break;
             case NO_STEP:
                 showBlockMessage(getString(R.string.msg_unstuck_no_step));
+                break;
+            case SAFE_PAUSED:
+                // Spec 019 M9: junto a una vía mayor ni el botón mueve al sprite.
+                showBlockMessage(getString(R.string.msg_safe_mode_pause));
                 break;
             case NO_PATH:
             default:
@@ -3115,6 +3137,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Spec 019, slice 2 (M7): el botón Desatorar solo se ve con
         // camino activo; el HUD lo refresca cada segundo.
         updateUnstuckButton();
+        // Spec 019, slice 3 (M9): Modo Seguro con el último fix y los
+        // datos OSM ya en memoria; la pausa/reanudación avisa sola.
+        updateSafeMode();
         // Spec 004 slice 3: doble validacion en modo lectura (no escribe progreso).
         sampleRouteProgress();
     }
@@ -3400,6 +3425,15 @@ public class MainActivity extends Activity implements SensorEventListener {
             // se limpió y el sprite está en pausa hasta pulsar Desatorar
             // o fijar otro destino. Ya llega en el hilo principal.
             showBlockMessage(getString(R.string.msg_unstuck_paused));
+        }
+
+        @Override
+        public void onSafeModeChanged(boolean paused) {
+            // Spec 019, slice 3 (M9): pausa junto a una vía mayor y
+            // reanudación al alejarse. Ya llega en el hilo principal.
+            showBlockMessage(getString(paused
+                    ? R.string.msg_safe_mode_pause
+                    : R.string.msg_safe_mode_resume));
         }
     };
 
