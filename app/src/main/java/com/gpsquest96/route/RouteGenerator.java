@@ -18,6 +18,9 @@ import java.util.Locale;
  *       cercano desde el ancla: mismo perfil + mismo ancla ⇒ misma ruta.</li>
  *   <li>Sin POI compatible, respaldo sintético a 8 m/metatile.</li>
  *   <li>Nunca se coloca un nodo sobre agua (polígono o cauce a &lt; 10 m).</li>
+ *   <li>Modo Seguro (spec 019 M8): ningún tramo entre nodos consecutivos
+ *       cruza una vía primaria/secundaria/troncal, y ningún nodo cae
+ *       dentro del radio de seguridad de una vía mayor.</li>
  *   <li>El terreno (calle, edificio) no se convierte en nodo de historia.</li>
  * </ul>
  * Es una clase pura: no toca Android, red ni ROM. Se prueba en host.
@@ -114,23 +117,34 @@ public final class RouteGenerator {
         if (targetNodes <= 0) targetNodes = DEFAULT_NODE_TARGET;
 
         List<Candidate> cands = collectPois(elements, anchorLat, anchorLon);
+        // Spec 019 M8: segmentos de vías mayores, colectados una vez.
+        List<double[]> majorSegs = SafeModeGuard.collectMajorSegments(elements);
         List<RouteNode> out = new ArrayList<RouteNode>(Math.min(targetNodes, 256));
         double curLat = anchorLat;
         double curLon = anchorLon;
 
         while (out.size() < targetNodes && !cands.isEmpty()) {
-            int best = 0;
+            // El más cercano cuyo tramo no cruce una vía mayor y que no
+            // caiga dentro del radio de seguridad de una (M8). Si ninguno
+            // es seguro desde aquí, se deja de colocar POIs y manda el
+            // respaldo sintético de abajo (tampoco se inventa un cruce).
+            int best = -1;
             double bestD = Double.MAX_VALUE;
             for (int i = 0; i < cands.size(); i++) {
                 Candidate c = cands.get(i);
                 double d = haversineM(curLat, curLon, c.lat, c.lon);
-                if (d < bestD - 1e-9) {
-                    bestD = d;
-                    best = i;
-                } else if (Math.abs(d - bestD) <= 1e-9 && c.compareTo(cands.get(best)) < 0) {
-                    best = i;
-                }
+                boolean nearer = d < bestD - 1e-9
+                        || (Math.abs(d - bestD) <= 1e-9 && best >= 0
+                                && c.compareTo(cands.get(best)) < 0);
+                if (!nearer) continue;
+                if (SafeModeGuard.segmentCrossesAny(curLat, curLon,
+                        c.lat, c.lon, majorSegs)) continue;
+                if (SafeModeGuard.nearestSegmentDistanceM(c.lat, c.lon,
+                        majorSegs) <= SafeModeGuard.SAFE_RADIUS_M) continue;
+                best = i;
+                bestD = d;
             }
+            if (best < 0) break;
             Candidate pick = cands.remove(best);
             // Tramo de caminata real hasta el POI: 8 m por metatile (spec 004 §5.2).
             // Sin esto la ruta saltaba del ancla al POI y no había nodos en el mapa
@@ -169,6 +183,9 @@ public final class RouteGenerator {
                     continue;
                 }
                 if (isOverWater(p[0], p[1], elements)) continue;
+                // M8: el respaldo tampoco coloca nodos sobre una vía mayor.
+                if (SafeModeGuard.nearestSegmentDistanceM(p[0], p[1],
+                        majorSegs) <= SafeModeGuard.SAFE_RADIUS_M) continue;
                 if (!tooClose(out, p[0], p[1], 1.0)) {
                     out.add(RouteNode.at(out.size(), RouteNode.Action.WALK,
                             "synthetic", p[0], p[1], NODE_RADIUS_M));
