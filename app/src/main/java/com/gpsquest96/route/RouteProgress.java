@@ -512,10 +512,40 @@ public final class RouteProgress {
      * (primera vez en esta ruta). Lanza {@link RouteFormatException} si el
      * archivo existe pero es inválido: el llamador decide (típico: empezar
      * de cero y avisar, nunca aplicar un progreso a medias).
+     * <p>
+     * Spec 019, slice 4 (M1, auditoría de checkpoints): si el archivo
+     * principal falta o está corrupto pero el respaldo {@code .bak} de
+     * la escritura atómica es válido, se restaura el respaldo (el
+     * checkpoint anterior) en vez de perder todo el avance. Es el caso
+     * de matar el proceso entre el rename a {@code .bak} y el rename
+     * del {@code .tmp}: sin esto, reabrir empezaría en 0 con un
+     * checkpoint válido en disco. Si el respaldo tampoco vale, se
+     * lanza el motivo del archivo principal, como siempre.
      */
     public static RouteProgress load(File file, Route route)
             throws RouteFormatException, IOException {
-        if (file == null || !file.isFile()) return null;
+        if (file == null) return null;
+        if (!file.isFile()) {
+            File bak = new File(file.getAbsolutePath() + ".bak");
+            return bak.isFile() ? loadFile(bak, route) : null;
+        }
+        try {
+            return loadFile(file, route);
+        } catch (RouteFormatException | IOException mainFailure) {
+            File bak = new File(file.getAbsolutePath() + ".bak");
+            if (bak.isFile()) {
+                try {
+                    return loadFile(bak, route);
+                } catch (RouteFormatException | IOException bakFailure) {
+                    // Ni principal ni respaldo: manda el motivo original.
+                }
+            }
+            throw mainFailure;
+        }
+    }
+
+    private static RouteProgress loadFile(File file, Route route)
+            throws RouteFormatException, IOException {
         byte[] data = new byte[(int) file.length()];
         try (FileInputStream in = new FileInputStream(file)) {
             int off = 0;
@@ -541,6 +571,9 @@ public final class RouteProgress {
         File tmp = new File(dest.getAbsolutePath() + ".tmp");
         File bak = new File(dest.getAbsolutePath() + ".bak");
 
+        // 019 slice 4 (M1): updated_at es la hora de ESTA escritura,
+        // no la de cuando se cargo el progreso.
+        updatedAtMs = System.currentTimeMillis();
         byte[] data = toJson().getBytes(StandardCharsets.UTF_8);
         try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(data);
