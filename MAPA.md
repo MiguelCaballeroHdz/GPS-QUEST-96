@@ -1,7 +1,5 @@
 # MAPA — GPS Quest '96
 
-EN CURSO: Spec 019 slice 4 (contrato de modo blindado + auditoría de checkpoints) — segundo agente — 2026-12-11
-
 ## Qué es
 
 Juego Android retro de 8 bits a color en el mundo real: mapa ilustrado estilo
@@ -40,18 +38,32 @@ siempre (decisión 2026-11-10).
   "Espera, camina tranquilo". Gate POCO criterio 10 pendiente.
 - Rama `perf/osm-cache-100m` preparada, **no instalada** (instalar encima
   del gate y medir bordes a 100 m después del gate de calle).
+- Slice 4 contrato de modo blindado + auditoría de checkpoints hecho en
+  host: rama `019-slice-4-modo-blindado` sobre la del slice 3 (PR de esta
+  rama, en la fila tras #14, #15 y #16). Modo emulador manual blindado
+  (M10) y checkpoints que no se anuncian hasta estar en disco, con
+  reintento si guardar falla (M1/M2). Host verde (ver reporte
+  2026-12-11). Gates POCO criterios 4, 7 y 11 pendientes.
 - `map_id = grupo * 256 + mapa` es **provisional**: nunca presentarlo como
   verificado.
 
 ## Siguiente paso
 
-Spec 019 **slice 4**: contrato de modo blindado + checkpoints.
+Revisar y fusionar la cadena de la spec 019 (#14 → #15 → #16 → PR del
+slice 4) y correr los gates POCO pendientes (criterios 6, 8, 9, 10 y
+11; criterio 4 matando el proceso y criterio 7 retrocediendo). Con la
+019 cerrada, lo siguiente del plan es la 005 (bloqueada por el volcado
+POCO), la 008/007 y el RTC MBC3, en el orden que decida Miguel.
 
 ## Pendientes de Miguel
 
 - Revisar y fusionar PRs (#14, #15, #16; también merges #8 → #9 → #11 → #12).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
+- Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
+  auto que vuelve al mapa), criterio 4 (matar el proceso y reabrir
+  restaura checkpoints) y criterio 7 (retroceder baja `posicion` sin
+  tocar `resueltos[]`). Build en PC de la rama del slice 4.
 - Borrar la rama vacía `019-slice-3-safemode` (creada por error desde
   main) con un `git push --delete` en su PC.
 - Encuentro GPS real ruta 29 (gate 009 sin verificar).
@@ -113,7 +125,47 @@ Formato de cada reporte:
 - No probado:
 ```
 
-(Sin reportes todavía. El primer agente que trabaje aquí deja el suyo.)
+### 2026-12-11 — segundo agente (Takamura)
+- Hecho: spec 019 slice 4 completo en la rama
+  `019-slice-4-modo-blindado` (sobre `019-slice-3-modo-seguro`, PR en la
+  fila tras #14/#15/#16). Contrato de modo (M10): clase pura nueva
+  `ViewModeContract` con dos modos explícitos; el emulador manual
+  elegido en el engrane queda blindado (ningún cambio de estado ni un
+  encuentro cambian la vista; solo el jugador vuelve al mapa y reentra
+  en auto), en auto la batalla abre el emulador y al terminar vuelve al
+  mapa solo, y las transiciones automáticas ya no pisan la elección
+  persistida (antes `applyViewMode` escribía la pref en cada cambio de
+  estado: el manual se revertía solo). La elección persiste en
+  `view_mode_manual` + `view_ppu_full`; sin elección guardada manda
+  auto, porque la pref vieja no es migración fiable (decisión a
+  revisar: quien quiera el blindaje lo elige una vez). Auditoría de
+  checkpoints (M1/M2): un nodo ya no se anuncia resuelto hasta que su
+  checkpoint está en disco; si guardar falla queda pendiente de disco,
+  no se evalúa ningún fix encima y se reintenta en el siguiente fix
+  (también con la ruta terminada y al cambiar de ruta); la
+  restauración al cargar la ruta ya no evalúa fixes anteriores a
+  ella; si el archivo principal falta o está corrupto pero el respaldo
+  `.bak` es válido se restaura el checkpoint anterior en vez de
+  empezar en 0 (decisión a revisar); `updated_at` ahora es la hora de
+  cada escritura. Sin dependencias nuevas, sin tocar `updateJoypad()`
+  ni el joystick.
+- Verificado (y cómo): host Java completo verde con JDK 17
+  (`tools/host-test/run-java.sh`): 881 comprobaciones, 0
+  fallos, con `ModeContractHostTest` nuevo (35
+  comprobaciones: blindaje manual ante todos los estados, transiciones
+  auto, restauración de la elección, matar/reabrir restaura
+  posicion/resueltos/saltados idénticos, corrupto rechazado con
+  motivo, recuperación desde `.bak`). Host C++ verde sin cambios
+  (`tools/host-test/run.sh`). Las clases puras nuevas compilan y corren en la suite; `MainActivity`/`GameEngine` no se compilaron contra android.jar de este lado (sin SDK en la VM), así que su compilación queda para el build en PC.
+- Pendiente: revisión del agente principal y fusión de la cadena
+  #14 → #15 → #16 → PR del slice 4; build en PC; gates POCO criterios
+  4, 7 y 11 (y los anteriores 6, 8, 9 y 10); volcado POCO de la 005.
+- No probado: nada en la PC ni en el POCO de Miguel. En dispositivo no
+  se comprobó que el manual blindado aguante una batalla real ni que
+  el auto vuelva al mapa tras ella (criterio 11), ni matar el proceso
+  de verdad (criterio 4 en calle), ni retroceder físicamente
+  (criterio 7). `assembleDebug` no se corrió de este lado.
+
 
 ## Notas de revisión
 
