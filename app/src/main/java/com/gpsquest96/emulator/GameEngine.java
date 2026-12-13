@@ -1144,6 +1144,10 @@ public class GameEngine {
             @Override
             public void onError(String message) {
                 Log.e(TAG, "Error obteniendo clima: " + message);
+                // Encargo calle 12 dic: un fallo de red no silencia el
+                // clima un minuto entero; se reintenta a los 15 s.
+                lastWeatherFetchMs = System.currentTimeMillis()
+                        - WEATHER_INTERVAL_MS + 15000L;
             }
         });
     }

@@ -221,6 +221,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     // cuando el proveedor no los trae.
     private android.location.Location lastAvatarFix;
     private android.location.Location lastSafeFix;
+    // Encargo calle 12 dic: ultimo clima conocido; el HUD ya no lo pisa con "--".
+    private String lastWeatherDisplay;
     private double lastOsmLat = 999.0;
     private double lastOsmLon = 999.0;
 
@@ -3238,7 +3240,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         tvHudSteps.setText("Pasos: " + stepCount);
 
         // Clima (RULES.md Â§6)
-        tvHudWeather.setText("Clima: --");
+        // Encargo calle 12 dic: antes esta linea pisaba cada segundo
+        // el clima real con "--". Ahora manda el ultimo dato conocido.
+        if (lastWeatherDisplay == null) {
+            WeatherData last = WeatherService.getLastData();
+            if (last != null) lastWeatherDisplay = last.getDisplayString();
+        }
+        tvHudWeather.setText("Clima: "
+                + (lastWeatherDisplay != null ? lastWeatherDisplay : "--"));
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
@@ -3339,10 +3348,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Filtros §3 (encargo calle 12 dic): GPS Real + proveedor +
         // velocidad de caminata DERIVADA (sin exigir que el proveedor
         // traiga el campo velocidad: esa exigencia dejaba Pasos en 0).
-        if (gameEngine == null
-                || !gameEngine.getControlModeManager().shouldCountSteps()) return;
-        // Diferencial de sesiÃ³n (el sensor es acumulativo desde el arranque).
         float total = event.values[0];
+        if (gameEngine == null
+                || !gameEngine.getControlModeManager().shouldCountSteps()) {
+            // Encargo calle 12 dic: fuera de GPS Real/caminata la linea
+            // base avanza con el sensor; los pasos de Sofa no se cuelan
+            // como avance al entrar en GPS Real.
+            stepBaseline = total;
+            return;
+        }
+        // Diferencial de sesión (el sensor es acumulativo desde el arranque).
         if (stepBaseline < 0 || total < stepBaseline) {
             stepBaseline = total;
             return;
@@ -3369,7 +3384,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 @Override
                 public void run() {
                     try {
-                        tvHudWeather.setText("Clima: " + data.getDisplayString());
+                        lastWeatherDisplay = data.getDisplayString();
+                        tvHudWeather.setText("Clima: " + lastWeatherDisplay);
                         // Badge flotante: mismo dato, cadencia del throttle (â‰¤60s).
                         tvWeatherBadge.setText(data.getDisplayString());
                     } catch (Throwable t) {
