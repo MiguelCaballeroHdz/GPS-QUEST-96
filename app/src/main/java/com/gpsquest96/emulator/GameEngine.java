@@ -551,6 +551,11 @@ public class GameEngine {
         // sin guardar; el siguiente fix lo reintenta y evalua fresco.
         if (routeSavePending && !persistRouteProgress("reintento")) return;
         if (routeProgress.isFinished()) return;
+        // Encargo calle 12 dic: en pausa segura se pausa la RUTA (no se
+        // evalua ningun fix ni se resuelven nodos); el avatar sigue
+        // moviendose con el conductor por rumbo en MainActivity. Al
+        // reanudar, el siguiente fix evalua fresco.
+        if (safeModePaused) return;
 
         double[] real = controlModeManager.getRealLocation();
         RouteValidator.RomSnapshot cur =
@@ -864,8 +869,10 @@ public class GameEngine {
         Pathfinder.Direction direction = null;
         boolean pathPaused = false;
         synchronized (pathLock) {
-            // Spec 019 M9: junto a una vía mayor el sprite espera; el
-            // camino se conserva tal cual y se reanuda al alejarse.
+            // Encargo calle 12 dic: en pausa segura el camino no
+            // consume pasos (la ruta se pausa); el avatar se mueve con
+            // el conductor por rumbo y al reanudar el camino se
+            // recalcula desde la casilla ROM actual.
             if (safeModePaused) return;
             if (pathFollower == null) return;
             if (pathFollower.isStaleForMap(map[0], map[1])) {
@@ -954,8 +961,9 @@ public class GameEngine {
      * el mismo pulso de 350 ms del camino.
      */
     public UnstuckHandler.ButtonPress pressUnstuckButton() {
-        // Spec 019 M9: ni el botón mueve al sprite junto a una vía mayor.
-        if (safeModePaused) return UnstuckHandler.ButtonPress.safePaused();
+        // Encargo calle 12 dic: Desatorar es movimiento iniciado por el
+        // jugador (tipicamente para alejarse de la via): se permite
+        // tambien en pausa segura; lo que se pausa es la ruta.
         synchronized (pathLock) {
             return unstuckHandler.pressButton(pathFollower,
                     System.currentTimeMillis());
@@ -963,24 +971,41 @@ public class GameEngine {
     }
 
     /**
-     * Spec 019, slice 3 (M9): evalúa el Modo Seguro con un fix real y
-     * los datos OSM ya en memoria (sin red nueva). La llama MainActivity
-     * en cada refresco del HUD (1 s) con el último fix y el acumulador
-     * OSM. Pausado, {@link #consumePathStep} no consume pasos y el
-     * botón Desatorar no mueve al sprite; al alejarse, se reanuda solo.
+     * Spec 019, slice 3 (M9) + encargo calle 12 dic: evalúa el Modo
+     * Seguro con rumbo, precisión y frescura del fix. La pausa detiene
+     * la ruta (sin evaluar fixes ni consumir el camino), nunca congela
+     * al avatar: MainActivity lo mueve con el conductor por rumbo y
+     * al reanudar el camino se recalcula desde la casilla ROM actual.
      * Solo se avisa al listener en la transición.
      *
      * @return la transición de esta evaluación (NONE si no cambió nada)
      */
     public SafeModeGuard.Transition updateSafeMode(double lat, double lon,
+            double headingDeg, double accuracyM, long fixTimeMs,
             java.util.List<OsmDataFetcher.OsmElement> elements) {
-        SafeModeGuard.Transition transition = safeModeGuard.update(lat, lon, elements);
+        SafeModeGuard.Transition transition = safeModeGuard.update(
+                lat, lon, headingDeg, accuracyM, fixTimeMs,
+                System.currentTimeMillis(), elements);
+        return applySafeModeTransition(transition);
+    }
+
+    /** Compatibilidad: evaluación por proximidad sin rumbo ni precisión. */
+    public SafeModeGuard.Transition updateSafeMode(double lat, double lon,
+            java.util.List<OsmDataFetcher.OsmElement> elements) {
+        return applySafeModeTransition(safeModeGuard.update(lat, lon, elements));
+    }
+
+    private SafeModeGuard.Transition applySafeModeTransition(
+            SafeModeGuard.Transition transition) {
         if (transition == SafeModeGuard.Transition.NONE) {
             return transition;
         }
         safeModePaused = safeModeGuard.isPaused();
         Log.i(TAG, "019 Modo Seguro: " + (safeModePaused
-                ? "pausa junto a una vía mayor (M9)" : "reanudado al alejarse (M9)"));
+                ? "ruta en pausa (cruce de vía mayor)" : "ruta reanudada"));
+        if (!safeModePaused) {
+            recalcPathFromCurrentTile();
+        }
         if (listener != null) {
             final boolean pausedNow = safeModePaused;
             mainHandler.post(new Runnable() {
@@ -995,7 +1020,44 @@ public class GameEngine {
         return transition;
     }
 
-    /** ¿El Modo Seguro tiene pausado al sprite ahora mismo (M9)? */
+    /**
+     * Encargo calle 12 dic: al reanudar, el sprite se movió con el
+     * conductor por rumbo durante la pausa, así que el camino se
+     * recalcula desde la casilla ROM actual al mismo destino. Sin
+     * camino nuevo el camino se limpia (el sprite espera, M3/M4).
+     */
+    private void recalcPathFromCurrentTile() {
+        synchronized (pathLock) {
+            if (pathFollower == null || emulatorBridge == null) return;
+            int[] map = emulatorBridge.getCurrentMap();
+            if (map == null || map.length < 4) return;
+            if (pathFollower.isStaleForMap(map[0], map[1])) {
+                pathFollower = null;
+                return;
+            }
+            int destX = pathFollower.destX();
+            int destY = pathFollower.destY();
+            java.util.List<Pathfinder.Direction> newPath = Pathfinder.findPath(
+                    pathFollower.grid(), map[3], map[2], destX, destY);
+            if (newPath.isEmpty()) {
+                Log.i(TAG, "019 reanudado sin camino desde (" + map[3] + ","
+                        + map[2] + "), camino limpio (M4)");
+                pathFollower = null;
+                return;
+            }
+            pathFollower = new PathFollower(pathFollower.grid(), newPath,
+                    map[3], map[2], destX, destY);
+            Log.i(TAG, "019 camino recalculado al reanudar: "
+                    + newPath.size() + " pasos");
+        }
+    }
+
+    /** Limpia la pausa segura (Sofá, ruta cancelada): avisa si estaba pausado. */
+    public void clearSafeModePause() {
+        applySafeModeTransition(safeModeGuard.clearPause());
+    }
+
+    /** ¿La ruta está en pausa por Modo Seguro ahora mismo (M9)? */
     public boolean isSafeModePaused() {
         return safeModePaused;
     }
@@ -1082,6 +1144,10 @@ public class GameEngine {
             @Override
             public void onError(String message) {
                 Log.e(TAG, "Error obteniendo clima: " + message);
+                // Encargo calle 12 dic: un fallo de red no silencia el
+                // clima un minuto entero; se reintenta a los 15 s.
+                lastWeatherFetchMs = System.currentTimeMillis()
+                        - WEATHER_INTERVAL_MS + 15000L;
             }
         });
     }
