@@ -40,6 +40,7 @@ public class OsmCacheKeyHostTest {
         keyIsDeterministicAndPrefixed();
         legacyKeyStillAvailable();
         System.out.println("OSM CACHE KEY HOST TEST OK (" + checks + " comprobaciones)");
+        staleExpiry();
     }
 
     /** Caminar unos metros dentro de la celda debe reutilizar el mismo fichero. */
@@ -115,6 +116,17 @@ public class OsmCacheKeyHostTest {
         check("legacy de un punto con 3 decimales",
                 OsmDataFetcher.legacyCorridorKey(19.563, -96.918, RADIUS, SPAN)
                         .contains("19.56300"));
+    }
+
+    /** Encargo calle 12 dic: la caducada no se borra; es el respaldo sin red. */
+    private static void staleExpiry() {
+        long now = 1000000000000L;
+        long ttl = 7L * 24 * 60 * 60 * 1000;
+        check("mtime desconocido no caduca", !OsmDataFetcher.isExpired(0, now));
+        check("recien escrita no caduca", !OsmDataFetcher.isExpired(now - 1000, now));
+        check("justo en el TTL no caduca", !OsmDataFetcher.isExpired(now - ttl, now));
+        check("pasado el TTL caduca (respaldo, no borrado)",
+                OsmDataFetcher.isExpired(now - ttl - 1, now));
     }
 
     private static void check(String name, boolean ok) {
