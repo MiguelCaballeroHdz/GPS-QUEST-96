@@ -5,6 +5,8 @@
 #include "core/apu.h"
 
 #include <cstdint>
+#include <cstddef>
+#include <vector>
 #include <cstring>
 
 namespace gpsquest96 {
@@ -207,6 +209,10 @@ public:
         }
     }
     uint8_t getJoypad() const { return joypad_; }
+
+    // Save state (encargo calle 12 dic).
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size, size_t& off);
 
 private:
     // Memoria. En CGB hay 2 bancos de VRAM (VBK) y 8 de WRAM (SVBK);

@@ -89,6 +89,44 @@ public class EmulatorBridge {
     public native void nativeFlushSram();
 
     /**
+     * Save state completo de la máquina (encargo calle 12 dic):
+     * cabecera con magic+versión+game code y estado CPU/MMU/PPU.
+     * Debe llamarse solo en frontera de frame (hilo de emulación).
+     * Devuelve null si no hay ROM o el core no está listo.
+     */
+    public native byte[] nativeSaveState();
+
+    /**
+     * Aplica un save state validado (magic, versión y game code de la
+     * ROM abierta). Si algo no cuadra devuelve false sin tocar la
+     * máquina. Solo en frontera de frame.
+     */
+    public native boolean nativeLoadState(byte[] state);
+
+    /** Save state tolerante a fallos (null si no se pudo). */
+    public byte[] saveStateBytes() {
+        try {
+            return nativeSaveState();
+        } catch (Throwable t) {
+            Log.w(TAG, "Save state omitido", t);
+            return null;
+        }
+    }
+
+    /** Carga de save state tolerante a fallos. */
+    public boolean loadStateBytes(byte[] state) {
+        if (state == null) {
+            return false;
+        }
+        try {
+            return nativeLoadState(state);
+        } catch (Throwable t) {
+            Log.w(TAG, "Carga de save state omitida", t);
+            return false;
+        }
+    }
+
+    /**
      * Flush tolerante a fallos: si el .so no estÃ¡ o no hay ROM,
      * registra y sigue sin crashear el ciclo de vida.
      */

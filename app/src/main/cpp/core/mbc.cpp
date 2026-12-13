@@ -1,4 +1,5 @@
 #include "core/mbc.h"
+#include "core/save_state.h"
 #include "core/rom_loader.h"
 
 #include <android/log.h>
@@ -442,6 +443,47 @@ void Mbc::writeControl(uint16_t address, uint8_t value) {
     } else if (address <= 0x5FFF) {
         ramBank_ = value & 0x0F;
     }
+}
+
+
+void Mbc::saveState(std::vector<uint8_t>& out) const {
+    ssWriteU8(out, static_cast<uint8_t>(kind_));
+    ssWriteBool(out, configured_); ssWriteBool(out, hasBattery_);
+    ssWriteBool(out, hasRtc_); ssWriteBool(out, ramEnabled_);
+    ssWriteBool(out, ramDirty_); ssWriteBool(out, mbc1ModeRam_);
+    ssWriteBool(out, rtcLatchPrev_);
+    ssWriteU16(out, romBank_); ssWriteU8(out, ramBank_);
+    ssWriteU8(out, mbc1High_); ssWriteU8(out, mbc5BankHi_);
+    ssWriteU32(out, romBanks_); ssWriteU32(out, ramSize_);
+    ssWriteBytes(out, rtcLatched_, 5);
+    ssWriteU32(out, static_cast<uint32_t>(sram_.size()));
+    if (!sram_.empty()) ssWriteBytes(out, sram_.data(), sram_.size());
+}
+
+bool Mbc::loadState(const uint8_t* data, size_t size, size_t& off) {
+    uint8_t k; uint32_t sramLen;
+    if (!ssReadU8(data, size, off, k)) return false;
+    kind_ = static_cast<Kind>(k);
+    if (!ssReadBool(data, size, off, configured_)
+        || !ssReadBool(data, size, off, hasBattery_)
+        || !ssReadBool(data, size, off, hasRtc_)
+        || !ssReadBool(data, size, off, ramEnabled_)
+        || !ssReadBool(data, size, off, ramDirty_)
+        || !ssReadBool(data, size, off, mbc1ModeRam_)
+        || !ssReadBool(data, size, off, rtcLatchPrev_)
+        || !ssReadU16(data, size, off, romBank_)
+        || !ssReadU8(data, size, off, ramBank_)
+        || !ssReadU8(data, size, off, mbc1High_)
+        || !ssReadU8(data, size, off, mbc5BankHi_)
+        || !ssReadU32(data, size, off, romBanks_)
+        || !ssReadU32(data, size, off, ramSize_)
+        || !ssReadBytes(data, size, off, rtcLatched_, 5)
+        || !ssReadU32(data, size, off, sramLen)) return false;
+    if (sramLen > 0x20000) return false;  // tope sano de SRAM
+    sram_.assign(sramLen, 0);
+    if (sramLen > 0 && !ssReadBytes(data, size, off, sram_.data(), sramLen))
+        return false;
+    return true;
 }
 
 } // namespace gpsquest96

@@ -2,6 +2,8 @@
 #define GPSQUEST96_CPU_H
 
 #include <cstdint>
+#include <cstddef>
+#include <vector>
 
 namespace gpsquest96 {
 
@@ -144,6 +146,10 @@ public:
     };
     CallResult callRoutine(uint16_t bank, uint16_t address, int maxSteps,
                            uint16_t& outAF);
+
+    // Save state (encargo calle 12 dic): registros + estado de control.
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size, size_t& off);
 
     /** Estado de interrupciones (IME). Solo lectura para diagnostico. */
     bool interruptsEnabled() const { return ime_; }
