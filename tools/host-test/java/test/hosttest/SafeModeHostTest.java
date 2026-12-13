@@ -46,6 +46,7 @@ public class SafeModeHostTest {
     public static void main(String[] args) {
         geometry();
         runtimePause();
+        crossingIntent();
         placement();
         System.out.println("SAFE MODE HOST TEST OK (" + checks + " comprobaciones)");
     }
@@ -187,6 +188,77 @@ public class SafeModeHostTest {
     // ------------------------------------------------------------------
     // 3. Colocación (M8)
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // 2b. Intención de cruce (encargo calle 12 dic): la banqueta no pausa
+    // ------------------------------------------------------------------
+
+    private static void crossingIntent() {
+        List<OsmElement> els = new ArrayList<OsmElement>();
+        els.add(majorAve());
+        long now = 1000000L;
+
+        // Banqueta: fixes avanzando en paralelo (rumbo este, 90) a 10 m
+        // al norte del eje durante 200 m: nunca pausa.
+        SafeModeGuard banqueta = new SafeModeGuard();
+        boolean pausedEver = false;
+        for (int east = -100; east <= 100; east += 20) {
+            double[] pt = offset(10, east);
+            Transition tr = banqueta.update(pt[0], pt[1], 90.0, 5.0, now, now, els);
+            if (tr == Transition.PAUSED) pausedEver = true;
+            now += 1000;
+        }
+        check("banqueta paralela a 10 m: nunca pausa", !pausedEver && !banqueta.isPaused());
+
+        // Marcha hacia la avenida (rumbo sur, 180) desde 30 m: la
+        // proyección de 20 m aún no cruza; desde 15 m sí cruza y pausa
+        // antes de pisar el eje.
+        SafeModeGuard hacia = new SafeModeGuard();
+        double[] p30 = offset(30, 0);
+        check("a 30 m rumbo a la avenida: sin pausa todavia",
+                hacia.update(p30[0], p30[1], 180.0, 5.0, now, now, els) == Transition.NONE);
+        double[] p15 = offset(15, 0);
+        check("a 15 m rumbo a la avenida: pausa por intencion de cruce",
+                hacia.update(p15[0], p15[1], 180.0, 5.0, now, now, els) == Transition.PAUSED);
+
+        // Sobre la calzada (2 m del eje): pausa sea cual sea el rumbo.
+        SafeModeGuard calzada = new SafeModeGuard();
+        double[] p2 = offset(2, 0);
+        check("a 2 m del eje: pausa con cualquier rumbo",
+                calzada.update(p2[0], p2[1], 90.0, 5.0, now, now, els) == Transition.PAUSED);
+
+        // Precisión mala (35 m) a 10 m del eje rumbo a cruzar: no pausa.
+        SafeModeGuard impreciso = new SafeModeGuard();
+        double[] p10 = offset(10, 0);
+        check("fix impreciso (35 m) no inicia pausa",
+                impreciso.update(p10[0], p10[1], 180.0, 35.0, now, now, els) == Transition.NONE
+                        && !impreciso.isPaused());
+
+        // Pausado y el fix se queda viejo (>15 s): reanuda solo.
+        SafeModeGuard viejo = new SafeModeGuard();
+        viejo.update(p2[0], p2[1], 90.0, 5.0, now, now, els);
+        check("pausado sobre la calzada", viejo.isPaused());
+        check("fix viejo libera la pausa (nunca latcheada)",
+                viejo.update(p2[0], p2[1], 90.0, 5.0, now, now + 16000, els) == Transition.RESUMED
+                        && !viejo.isPaused());
+
+        // Reanudar: alejarse a 30 m sin proyección de cruce reanuda;
+        // alejarse pero rumbo de vuelta a la avenida no.
+        SafeModeGuard reanuda = new SafeModeGuard();
+        reanuda.update(p15[0], p15[1], 180.0, 5.0, now, now, els);
+        double[] p30n = offset(30, 0);
+        check("a 30 m: reanuda (la proyeccion de 20 m no alcanza el eje)",
+                reanuda.update(p30n[0], p30n[1], 180.0, 5.0, now, now, els) == Transition.RESUMED
+                        && !reanuda.isPaused());
+        check("al volver a 15 m rumbo a cruzar: pausa otra vez",
+                reanuda.update(p15[0], p15[1], 180.0, 5.0, now, now, els) == Transition.PAUSED);
+
+        // clearPause limpia sin evaluar.
+        SafeModeGuard limpia = new SafeModeGuard();
+        limpia.update(p2[0], p2[1], 90.0, 5.0, now, now, els);
+        check("clearPause reanuda", limpia.clearPause() == Transition.RESUMED
+                && !limpia.isPaused());
+    }
 
     private static void placement() {
         // Ancla al sur de la avenida. Un POI (SHOP) al norte, cruzando
