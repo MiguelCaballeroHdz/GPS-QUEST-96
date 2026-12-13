@@ -208,6 +208,19 @@ public class OsmDataFetcher {
                         if (json != null) saveToDisk(cacheKey, json);
                     }
                     if (json == null) {
+                        // Encargo calle 12 dic: con la red caida se sirve
+                        // la cache CADUCADA como respaldo (mapa viejo
+                        // antes que mapa beige); la caducada ya no se
+                        // borra al leerla.
+                        json = loadStaleFromDisk(cacheKey);
+                        if (json == null && legacyKey != null) {
+                            json = loadStaleFromDisk(legacyKey);
+                        }
+                        if (json != null) {
+                            Log.i(TAG, "Cache OSM caducada servida como respaldo (red caida)");
+                        }
+                    }
+                    if (json == null) {
                         String diag = lastError;
                         fireError(diag != null ? diag : "sin datos OSM");
                         return;
@@ -264,15 +277,25 @@ public class OsmDataFetcher {
     }
 
     private String loadFromDisk(String key) {
+        return readCacheFile(key, false);
+    }
+
+    /** Cache caducada como respaldo de ultimo recurso (encargo calle 12 dic). */
+    private String loadStaleFromDisk(String key) {
+        return readCacheFile(key, true);
+    }
+
+    /**
+     * Lee la cache de disco. Sin allowStale, una entrada caducada
+     * (mtime real fuera de TTL, RF-05) no se sirve pero tampoco se
+     * borra: queda como respaldo para cuando la red caiga. El
+     * contenido invalido (sin "elements") si se borra siempre.
+     */
+    private String readCacheFile(String key, boolean allowStale) {
         File f = cacheFile(key);
         if (f == null || !f.exists()) return null;
-        // mtime <= 0 = edad desconocida (fichero restaurado/copiado sin tiempo).
-        // No se puede demostrar que caducó, así que se usa si el contenido es
-        // JSON válido; solo un mtime real fuera de TTL lo invalida (RF-05).
         long modified = f.lastModified();
-        if (modified > 0 && System.currentTimeMillis() - modified > DISK_TTL_MS) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
+        if (!allowStale && isExpired(modified, System.currentTimeMillis())) {
             return null;
         }
         try (InputStream in = new FileInputStream(f);
@@ -281,17 +304,22 @@ public class OsmDataFetcher {
             String line;
             while ((line = r.readLine()) != null) sb.append(line);
             String json = sb.toString();
-            if (!isOverpassJson(json)) {
+            if (json.isEmpty() || json.indexOf("\"elements\"") < 0) {
                 //noinspection ResultOfMethodCallIgnored
                 f.delete();
                 return null;
             }
-            Log.i(TAG, "Caché OSM reutilizada (" + json.length() + " B, mtime=" + modified + ")");
+            Log.i(TAG, "Cache OSM reutilizada (" + json.length() + " B, mtime=" + modified + ")");
             return json;
         } catch (Exception e) {
-            Log.w(TAG, "Caché OSM ilegible", e);
+            Log.w(TAG, "Cache OSM ilegible", e);
             return null;
         }
+    }
+
+    /** Caducada solo con mtime real fuera de TTL; edad desconocida no caduca (RF-05). */
+    static boolean isExpired(long modifiedMs, long nowMs) {
+        return modifiedMs > 0 && nowMs - modifiedMs > DISK_TTL_MS;
     }
 
     private void saveToDisk(String key, String json) {
