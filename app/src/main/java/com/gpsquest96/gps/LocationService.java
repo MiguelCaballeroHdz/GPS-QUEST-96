@@ -111,13 +111,19 @@ public class LocationService extends Service implements LocationListener {
             return;
         }
         try {
-            if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                Log.w(TAG, "GPS_PROVIDER deshabilitado");
-                if (controlModeManager != null) controlModeManager.setGpsEnabled(false);
-                return;
-            }
+            boolean providerOn =
+                    locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            // Registrar SIEMPRE: si el proveedor está apagado al
+            // arrancar y no hay listener, onProviderEnabled nunca
+            // puede reactivar el rastreo (diagnóstico calle 12 dic).
             locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER, MIN_TIME_MS, MIN_DISTANCE_M, this);
+            // Encargo calle 12 dic: gpsEnabled = proveedor activo +
+            // permiso concedido. La velocidad ya no veta el modo.
+            if (controlModeManager != null) controlModeManager.setGpsEnabled(providerOn);
+            if (!providerOn) {
+                Log.w(TAG, "GPS_PROVIDER deshabilitado; listener registrado");
+            }
             Log.i(TAG, "Rastreo GPS iniciado (5s/5m)");
         } catch (SecurityException e) {
             Log.e(TAG, "Sin permiso LOCATION, rastreo no iniciado", e);
@@ -141,6 +147,7 @@ public class LocationService extends Service implements LocationListener {
     @Override
     public void onLocationChanged(Location location) {
         if (location == null) return;
+        float speedMs = derivedSpeedMs(location);
         lastLocation = location;
 
         // 1. Geovallas Â§2 + Â§4
@@ -148,19 +155,34 @@ public class LocationService extends Service implements LocationListener {
             geofenceManager.updatePlayerLocation(location, eventFlags);
         }
 
-        // 2. Filtro podÃ³metro Â§3: solo caminata < 7 km/h
-        boolean walking = true;
-        if (location.hasSpeed()) {
-            walking = location.getSpeed() < WALK_SPEED_MAX_MS;
-        }
+        // 2. Filtro podometro §3: solo caminata < 7 km/h. Encargo
+        // calle 12 dic: si el proveedor no trae velocidad, se deriva
+        // de dos fixes consecutivos (distancia/tiempo); la misma
+        // senal alimenta el podometro y ya no veta el modo GPS Real.
+        boolean walking = !(speedMs >= WALK_SPEED_MAX_MS);
         walkingActive = walking;
         if (controlModeManager != null) {
-            controlModeManager.setGpsEnabled(walking);
-            // Spec 004, slice 3: el fix lleva su precisión para marcar
+            controlModeManager.setWalkingSpeed(walking);
+            // Spec 004, slice 3: el fix lleva su precision para marcar
             // lecturas dudosas por fix impreciso.
             controlModeManager.setRealLocation(location.getLatitude(),
                     location.getLongitude(), location.getAccuracy());
         }
+    }
+
+    /**
+     * Velocidad del fix en m/s: la del proveedor si la trae; si no,
+     * derivada del fix anterior (distancia/tiempo). Sin fix anterior
+     * devuelve 0 (se asume caminata hasta tener con que medir).
+     */
+    private float derivedSpeedMs(Location location) {
+        if (location.hasSpeed()) return location.getSpeed();
+        Location prev = lastLocation;
+        if (prev == null || prev == location) return 0f;
+        long dtMs = location.getTime() - prev.getTime();
+        if (dtMs <= 0) return 0f;
+        float distM = prev.distanceTo(location);
+        return distM / (dtMs / 1000f);
     }
 
     @Override
