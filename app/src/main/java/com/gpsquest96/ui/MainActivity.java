@@ -193,7 +193,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            tvOptSaves.setText("Partidas Guardadas · " + lastOsmStatus);
+                            paintOverlayNetworkStatus();
                         }
                     });
                 }
@@ -217,6 +217,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
     private long lastOsmRequestMs = 0;
+    // Encargo calle 12 dic: fix anterior para derivar velocidad/rumbo
+    // cuando el proveedor no los trae.
+    private android.location.Location lastAvatarFix;
+    private android.location.Location lastSafeFix;
+    // Encargo calle 12 dic: ultimo clima conocido; el HUD ya no lo pisa con "--".
+    private String lastWeatherDisplay;
     private double lastOsmLat = 999.0;
     private double lastOsmLon = 999.0;
 
@@ -228,7 +234,6 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final int REQUEST_CODE_IMPORT_ROUTE = 2005;
     private View startPanel;
     private Button btnLoadRom;
-    private Button btnSettings;
     private View settingsOverlay;
     private ImageButton btnGearOverlay;
 
@@ -656,6 +661,15 @@ public class MainActivity extends Activity implements SensorEventListener {
             public void onData(java.util.List<OsmDataFetcher.OsmElement> elements,
                     double centerLat, double centerLon) {
                 refreshAtlasSnapshot();
+                // Respuesta válida pero sin elementos (celda vacía o todo el
+                // recorte fuera): no se reconstruye la escena para no borrar la
+                // última buena. Antes un vacío transitorio dejaba el mapa en
+                // pergamino y, con la poda por centro, podía vaciar el acumulador.
+                if (elements == null || elements.isEmpty()) {
+                    lastOsmStatus = "Red: sin datos · tiles:" + lastAtlasTiles;
+                    refreshOsmStatusLine();
+                    return;
+                }
                 java.util.List<OsmDataFetcher.OsmElement> merged;
                 synchronized (osmLock) {
                     osmAccumulated = OsmAccumulator.merge(osmAccumulated, elements, 6000,
@@ -666,7 +680,13 @@ public class MainActivity extends Activity implements SensorEventListener {
                         + " elem · tiles:" + lastAtlasTiles;
                 lastOsmDataLat = centerLat;
                 lastOsmDataLon = centerLon;
-                if (gameRenderer != null) gameRenderer.feedOsmData(merged, centerLat, centerLon);
+                if (gameRenderer != null) {
+                    // Con datos válidos sí se mueve la cámara: escena y cámara
+                    // quedan alineadas en el mismo centro (evita el pergamino
+                    // cuando el centro pedido estaba lejos de la escena).
+                    gameRenderer.setMapCenter(centerLat, centerLon);
+                    gameRenderer.feedOsmData(merged, centerLat, centerLon);
+                }
                 syncWaterGeofences(elements);
                 regenerateRouteIfAnchored();
                 refreshOsmStatusLine();
@@ -734,20 +754,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         // TÃ­tulo de sistema: monospace + negrita + verde GB forzados por cÃ³digo.
         tvSystemTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvSystemTitle.setTextColor(0xFF9BBC0F);
-        // TÃ­tulo colapsable: libera el centro para el tacto sin perder el acceso.
-        tvSystemTitle.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (startPanel != null) {
-                    startPanel.setVisibility(
-                            startPanel.getVisibility() == View.VISIBLE
-                                    ? View.GONE : View.VISIBLE);
-                }
-            }
-        });
         startPanel = findViewById(R.id.start_panel);
         btnLoadRom = findViewById(R.id.btn_load_rom);
-        btnSettings = findViewById(R.id.btn_settings);
         settingsOverlay = findViewById(R.id.settings_overlay);
         btnGearOverlay = findViewById(R.id.btn_gear_overlay);
         tvOptSaves = findViewById(R.id.tv_opt_saves);
@@ -877,12 +885,6 @@ public class MainActivity extends Activity implements SensorEventListener {
             @Override
             public void onClick(View v) {
                 openRomPicker();
-            }
-        });
-        btnSettings.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, ConfigActivity.class));
             }
         });
     }
@@ -1790,11 +1792,27 @@ public class MainActivity extends Activity implements SensorEventListener {
      * Pinta el overlay en UI: guardados + diagnostico OSM (Red:).
      * Sin medallas (dojos purgados, VISION.md). Sin hilos: llamada directa.
      */
+    /** Línea de estado de red del menú único (pie no clicable). */
+    private void paintOverlayNetworkStatus() {
+        TextView tv = findViewById(R.id.tv_overlay_status);
+        if (tv != null) {
+            tv.setText(lastOsmStatus);
+        }
+    }
+
     private void paintOverlayStatus() {
         refreshAtlasSnapshot();
-        if (tvOptSaves != null) {
-            tvOptSaves.setText("Partidas Guardadas · " + lastOsmStatus);
+        paintOverlayNetworkStatus();
+        // Encabezado del menú: título de cabecera o nombre de archivo,
+        // nunca la ruta completa de la ROM (ítem 5).
+        TextView tvRom = findViewById(R.id.tv_rom_name);
+        if (tvRom != null) {
+            String title = gameEngine.getRomInfo() != null
+                    ? gameEngine.getRomInfo().title : null;
+            tvRom.setText(RomDisplayName.display(title,
+                    gameEngine.getSaveManager().getRomPath()));
         }
+        paintOverlayToggles();
         View tvView = findViewById(R.id.tv_opt_view);
         if (tvView instanceof TextView) {
             ViewModeContract vc = viewContract();
@@ -2134,14 +2152,17 @@ public class MainActivity extends Activity implements SensorEventListener {
      * Aviso monospace en pantalla reutilizando el indicador (restaura solo).
      */
     private void showBlockMessage(final String message) {
-        final ControlModeManager.ControlMode mode =
-                gameEngine.getControlModeManager().getCurrentMode();
         tvModeIndicator.setText(message);
         tvModeIndicator.setTextColor(0xFFFF5555);
         hudHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                updateModeUI(mode);
+                // Encargo calle 12 dic: restaurar el modo ACTUAL, no el
+                // capturado al mostrar el aviso.
+                if (gameEngine != null) {
+                    updateModeUI(gameEngine.getControlModeManager()
+                            .getCurrentMode());
+                }
             }
         }, 2500);
     }
@@ -2258,8 +2279,30 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (healBtn != null) healBtn.setEnabled(nearCare);
     }
 
+    /** Pinta Modo/Clima/Vibración del menú único desde las prefs. */
+    private void paintOverlayToggles() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+        TextView tvMode = findViewById(R.id.tv_opt_mode);
+        if (tvMode != null) {
+            tvMode.setText("sofa".equals(prefs.getString("control_mode", "gps"))
+                    ? "Modo: Sofá" : "Modo: GPS Real");
+        }
+        TextView tvWeather = findViewById(R.id.tv_opt_weather);
+        if (tvWeather != null) {
+            tvWeather.setText(prefs.getBoolean("weather_enabled", true)
+                    ? "Clima: Sí" : "Clima: No");
+        }
+        TextView tvVibration = findViewById(R.id.tv_opt_vibration);
+        if (tvVibration != null) {
+            tvVibration.setText(prefs.getBoolean("vibration_enabled", true)
+                    ? "Vibración: Sí" : "Vibración: No");
+        }
+    }
+
     /**
-     * Engrane 100% funcional: idioma, ROM, guardado, resumen e info de tema.
+     * Menú único (ítem 5): juego (save state), mapa/ruta, perfil y
+     * ajustes en un solo panel. Sin segunda pantalla de configuración.
      */
     private void setupOverlayActions() {
         findViewById(R.id.tv_opt_language).setOnClickListener(new View.OnClickListener() {
@@ -2358,6 +2401,80 @@ public class MainActivity extends Activity implements SensorEventListener {
                 gameEngine.saveState();
                 saveGameState();
                 showBlockMessage(getString(R.string.msg_save_ok_flag, storyFlag));
+            }
+        });
+        findViewById(R.id.tv_opt_save_state).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                gameEngine.requestSaveState();
+                showBlockMessage("Estado guardado");
+            }
+        });
+        findViewById(R.id.tv_opt_load_state).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (gameEngine.hasQuickState()) {
+                    gameEngine.requestLoadState();
+                    showBlockMessage("Estado cargado");
+                } else {
+                    showBlockMessage("Sin estado guardado");
+                }
+            }
+        });
+        findViewById(R.id.tv_opt_restart).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("¿Reiniciar el juego desde cero? Se borra el estado guardado (la partida del cartucho no se toca).")
+                        .setPositiveButton("Reiniciar", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                gameEngine.requestRestartGame();
+                                showBlockMessage("Juego reiniciado");
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        findViewById(R.id.tv_opt_mode).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+                boolean toSofa = !"sofa".equals(prefs.getString("control_mode", "gps"));
+                prefs.edit().putString("control_mode", toSofa ? "sofa" : "gps").apply();
+                if (toSofa) {
+                    gameEngine.getControlModeManager().setMode(
+                            ControlModeManager.ControlMode.SOFA);
+                    handleModeSwitch(ControlModeManager.ControlMode.SOFA);
+                } else {
+                    // Mismo forzado que el botón CAMBIAR MODO (ítem 2).
+                    gameEngine.getControlModeManager().toggleModeDetailed();
+                    handleModeSwitch(gameEngine.getControlModeManager()
+                            .getCurrentMode());
+                }
+                paintOverlayToggles();
+            }
+        });
+        findViewById(R.id.tv_opt_weather).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+                prefs.edit().putBoolean("weather_enabled",
+                        !prefs.getBoolean("weather_enabled", true)).apply();
+                paintOverlayToggles();
+            }
+        });
+        findViewById(R.id.tv_opt_vibration).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+                prefs.edit().putBoolean("vibration_enabled",
+                        !prefs.getBoolean("vibration_enabled", true)).apply();
+                paintOverlayToggles();
             }
         });
     }
@@ -2632,8 +2749,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         gameEngine.getControlModeManager().updateSimulatedPosition(
                 fix.getLatitude(), fix.getLongitude());
         requestMapData(fix.getLatitude(), fix.getLongitude());
-        if (gameRenderer != null && fix.hasSpeed() && fix.getSpeed() > 0.5f) {
-            float bearing = fix.hasBearing() ? fix.getBearing() : 180f;
+        float speedMs = derivedSpeedMs(fix);
+        if (gameRenderer != null && speedMs > 0.5f) {
+            float bearing = derivedBearingDeg(fix);
             gameRenderer.noteMovement(bearing);
             // VISION.md: caminar tú mueve al personaje del juego (híbrido).
             // El bearing GPS se traduce a la cruceta de la ROM.
@@ -2643,12 +2761,37 @@ public class MainActivity extends Activity implements SensorEventListener {
             // no dejar el GPS sin conductor hasta que la 005 pinne la
             // rejilla de colisión. Cuando la rejilla exista, este
             // fallback se retira y el camino será el único conductor GPS.
-            if (gameEngine == null || !gameEngine.hasActivePath()) {
+            // Encargo calle 12 dic: en pausa segura el conductor por
+            // rumbo vuelve a mandar (locomoción libre, ruta pausada).
+            if (gameEngine == null || !gameEngine.hasActivePath()
+                    || gameEngine.isSafeModePaused()) {
                 applyJoypadFromBearing(bearing);
             }
-        } else if (gameEngine == null || !gameEngine.hasActivePath()) {
+        } else if (gameEngine == null || !gameEngine.hasActivePath()
+                || gameEngine.isSafeModePaused()) {
             releaseJoypad();
         }
+        lastAvatarFix = fix;
+    }
+
+    /** Velocidad del fix: la del proveedor o derivada del fix anterior. */
+    private float derivedSpeedMs(android.location.Location fix) {
+        if (fix.hasSpeed()) return fix.getSpeed();
+        android.location.Location prev = lastAvatarFix;
+        if (prev == null) return 0f;
+        long dtMs = fix.getTime() - prev.getTime();
+        if (dtMs <= 0) return 0f;
+        return prev.distanceTo(fix) / (dtMs / 1000f);
+    }
+
+    /** Rumbo del fix: el del proveedor o derivado del fix anterior (180 si no hay). */
+    private float derivedBearingDeg(android.location.Location fix) {
+        if (fix.hasBearing()) return fix.getBearing();
+        android.location.Location prev = lastAvatarFix;
+        if (prev != null && prev.distanceTo(fix) > 1f) {
+            return prev.bearingTo(fix);
+        }
+        return 180f;
     }
 
     /**
@@ -2670,7 +2813,17 @@ public class MainActivity extends Activity implements SensorEventListener {
      * pintor ilustrado sobre los datos de vector del corredor).
      */
     private void requestMapData(double lat, double lon) {
-        if (gameRenderer != null) gameRenderer.setMapCenter(lat, lon);
+        // No mover la cámara a un centro que la escena actual no cubre. Un
+        // cambio de modo o un salto de GPS la alejaba >1,2 km y el mapa se
+        // quedaba en pergamino hasta que llegaran datos (que pueden no llegar
+        // si Overpass está caído). Dentro del alcance se mueve ya (slide
+        // normal); fuera, se espera al onData exitoso (ver onData → setMapCenter).
+        if (gameRenderer != null && gameRenderer.canRecenter(lat, lon)) {
+            gameRenderer.setMapCenter(lat, lon);
+        } else if (gameRenderer != null && gameRenderer.hasScene()) {
+            Log.i("GameEngine", "Cámara sin mover: centro fuera de la escena ("
+                    + lat + ", " + lon + ")");
+        }
         requestOsmData(lat, lon);
     }
 
@@ -3018,9 +3171,26 @@ public class MainActivity extends Activity implements SensorEventListener {
             @Override
             public void onClick(View v) {
                 try {
+                    ControlModeManager.ToggleOutcome outcome =
+                            gameEngine.getControlModeManager().toggleModeDetailed();
                     ControlModeManager.ControlMode newMode =
-                            gameEngine.getControlModeManager().toggleMode();
+                            gameEngine.getControlModeManager().getCurrentMode();
+                    android.location.Location fix = getLastLocationFix();
+                    Log.i("GameEngine", "CAMBIAR MODO -> " + outcome
+                            + " modo=" + newMode
+                            + " proveedor=" + gameEngine.getControlModeManager().isGpsEnabled()
+                            + " fix=" + (fix == null ? "sin fix"
+                                    : "edadMs=" + (System.currentTimeMillis() - fix.getTime())
+                                            + " prec=" + fix.getAccuracy()
+                                            + " vel=" + (fix.hasSpeed() ? fix.getSpeed() : -1f))
+                            + " agua=" + gameEngine.getControlModeManager().isGpsNearWater());
                     handleModeSwitch(newMode);
+                    if (outcome == ControlModeManager.ToggleOutcome.BLOCKED_NO_PROVIDER) {
+                        showBlockMessage("GPS apagado: activa la ubicación para usar GPS Real");
+                    } else if (newMode == ControlModeManager.ControlMode.GPS_REAL
+                            && gameEngine.getControlModeManager().isGpsNearWater()) {
+                        showBlockMessage("Agua cerca: GPS Real forzado, pasos en pausa");
+                    }
                 } catch (SecurityException e) {
                     // Sin permiso de ubicaciÃ³n: refugio en Modo SofÃ¡, sin crash.
                     Log.w("GameEngine", "Modo Sofá forzado sin permiso", e);
@@ -3067,6 +3237,13 @@ public class MainActivity extends Activity implements SensorEventListener {
      */
     private void updateSafeMode() {
         if (gameEngine == null) return;
+        // Encargo calle 12 dic: solo en GPS Real; en Sofa la pausa se
+        // limpia (nunca latcheada de antes de la ruta).
+        if (gameEngine.getControlModeManager().getCurrentMode()
+                != ControlModeManager.ControlMode.GPS_REAL) {
+            gameEngine.clearSafeModePause();
+            return;
+        }
         android.location.Location fix = getLastLocationFix();
         if (fix == null) return;
         java.util.List<OsmDataFetcher.OsmElement> snapshot;
@@ -3074,7 +3251,16 @@ public class MainActivity extends Activity implements SensorEventListener {
             snapshot = osmAccumulated;
         }
         if (snapshot == null || snapshot.isEmpty()) return;
-        gameEngine.updateSafeMode(fix.getLatitude(), fix.getLongitude(), snapshot);
+        double heading = Double.NaN;
+        if (fix.hasBearing()) {
+            heading = fix.getBearing();
+        } else if (lastSafeFix != null && lastSafeFix.distanceTo(fix) > 1f) {
+            heading = lastSafeFix.bearingTo(fix);
+        }
+        double accuracy = fix.hasAccuracy() ? fix.getAccuracy() : Double.NaN;
+        lastSafeFix = fix;
+        gameEngine.updateSafeMode(fix.getLatitude(), fix.getLongitude(),
+                heading, accuracy, fix.getTime(), snapshot);
     }
 
     /** Visibilidad del botón Desatorar: solo con camino activo. */
@@ -3120,7 +3306,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void updateModeUI(ControlModeManager.ControlMode mode) {
         if (mode == ControlModeManager.ControlMode.GPS_REAL) {
-            tvModeIndicator.setText("GPS Real");
+            tvModeIndicator.setText(gameEngine.getControlModeManager().hasFix()
+                    ? "GPS Real" : "GPS Real · buscando señal");
             tvModeIndicator.setTextColor(0xFF00FF00);
             joystickView.setVisibility(View.GONE);
             // Sin ROM el panel vuelve (con ROM sigue oculto por applySavedState).
@@ -3168,10 +3355,19 @@ public class MainActivity extends Activity implements SensorEventListener {
         tvHudTime.setText(sdf.format(new Date()));
 
         // PodÃ³metro
-        tvHudSteps.setText("Pasos: " + stepCount);
+        tvHudSteps.setText(stepSensorProblem != null
+                ? "Pasos: " + stepSensorProblem
+                : "Pasos: " + stepCount);
 
         // Clima (RULES.md Â§6)
-        tvHudWeather.setText("Clima: --");
+        // Encargo calle 12 dic: antes esta linea pisaba cada segundo
+        // el clima real con "--". Ahora manda el ultimo dato conocido.
+        if (lastWeatherDisplay == null) {
+            WeatherData last = WeatherService.getLastData();
+            if (last != null) lastWeatherDisplay = last.getDisplayString();
+        }
+        tvHudWeather.setText("Clima: "
+                + (lastWeatherDisplay != null ? lastWeatherDisplay : "--"));
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
@@ -3181,6 +3377,19 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Spec 019, slice 3 (M9): Modo Seguro con el último fix y los
         // datos OSM ya en memoria; la pausa/reanudación avisa sola.
         updateSafeMode();
+        // Encargo calle 12 dic: indicador persistente de pausa segura
+        // (no un flash) y etiqueta GPS al llegar el primer fix.
+        if (gameEngine != null && gameEngine.isSafeModePaused()) {
+            tvModeIndicator.setText("Ruta en pausa: avenida cerca · sigue caminando");
+            tvModeIndicator.setTextColor(0xFFFFAA00);
+        } else if (gameEngine != null
+                && gameEngine.getControlModeManager().getCurrentMode()
+                        == ControlModeManager.ControlMode.GPS_REAL
+                && gameEngine.getControlModeManager().hasFix()
+                && "GPS Real · buscando señal".equals(
+                        tvModeIndicator.getText().toString())) {
+            tvModeIndicator.setText("GPS Real");
+        }
         // Spec 004 slice 3: doble validacion en modo lectura (no escribe progreso).
         sampleRouteProgress();
     }
@@ -3225,20 +3434,41 @@ public class MainActivity extends Activity implements SensorEventListener {
      * PodÃ³metro hardware (RULES Â§3). Registro con try-catch para
      * dispositivos sin sensor (KitKat modificado, emuladores).
      */
+    // Diagnóstico del podómetro (encargo calle 12 dic): si no cuenta,
+    // el HUD dice por qué en vez de un 0 mudo.
+    private volatile String stepSensorProblem = null;
+
     private void registerStepCounter() {
         try {
             if (sensorManager == null) {
                 sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
             }
-            if (sensorManager == null) return;
-            stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
-            if (stepSensor != null) {
-                sensorManager.registerListener(this, stepSensor,
-                        SensorManager.SENSOR_DELAY_NORMAL);
+            if (sensorManager == null) {
+                stepSensorProblem = "sin sensor";
+                Log.w("GameEngine", "Podómetro: sin SensorManager");
+                return;
             }
+            if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(
+                    android.Manifest.permission.ACTIVITY_RECOGNITION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                stepSensorProblem = "sin permiso";
+                Log.w("GameEngine", "Podómetro: ACTIVITY_RECOGNITION denegado");
+                return;
+            }
+            stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+            if (stepSensor == null) {
+                stepSensorProblem = "sin sensor";
+                Log.w("GameEngine", "Podómetro: TYPE_STEP_COUNTER ausente");
+                return;
+            }
+            boolean ok = sensorManager.registerListener(this, stepSensor,
+                    SensorManager.SENSOR_DELAY_NORMAL);
+            stepSensorProblem = ok ? null : "sin sensor";
+            Log.i("GameEngine", "Podómetro registrado: " + ok);
         } catch (Exception e) {
             Log.w("GameEngine", "Podómetro no disponible", e);
             stepSensor = null;
+            stepSensorProblem = "sin sensor";
         }
     }
 
@@ -3256,15 +3486,19 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (event.sensor.getType() != Sensor.TYPE_STEP_COUNTER) return;
-        // Filtro Â§3a: solo Modo GPS Real (el Joystick queda aislado).
-        if (gameEngine == null || gameEngine.getControlModeManager().getCurrentMode()
-                != ControlModeManager.ControlMode.GPS_REAL) return;
-        // Filtro Â§3b: velocidad humana < 7 km/h con seÃ±al GPS real.
-        android.location.Location fix = getLastLocationFix();
-        if (fix == null || !fix.hasSpeed()) return;
-        if (fix.getSpeed() * 3.6f >= 7.0f) return;
-        // Diferencial de sesiÃ³n (el sensor es acumulativo desde el arranque).
+        // Filtros §3 (encargo calle 12 dic): GPS Real + proveedor +
+        // velocidad de caminata DERIVADA (sin exigir que el proveedor
+        // traiga el campo velocidad: esa exigencia dejaba Pasos en 0).
         float total = event.values[0];
+        if (gameEngine == null
+                || !gameEngine.getControlModeManager().shouldCountSteps()) {
+            // Encargo calle 12 dic: fuera de GPS Real/caminata la linea
+            // base avanza con el sensor; los pasos de Sofa no se cuelan
+            // como avance al entrar en GPS Real.
+            stepBaseline = total;
+            return;
+        }
+        // Diferencial de sesión (el sensor es acumulativo desde el arranque).
         if (stepBaseline < 0 || total < stepBaseline) {
             stepBaseline = total;
             return;
@@ -3291,7 +3525,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 @Override
                 public void run() {
                     try {
-                        tvHudWeather.setText("Clima: " + data.getDisplayString());
+                        lastWeatherDisplay = data.getDisplayString();
+                        tvHudWeather.setText("Clima: " + lastWeatherDisplay);
                         // Badge flotante: mismo dato, cadencia del throttle (â‰¤60s).
                         tvWeatherBadge.setText(data.getDisplayString());
                     } catch (Throwable t) {
@@ -3746,6 +3981,29 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void setMapCenter(double lat, double lon) {
             mapLat = lat;
             mapLon = lon;
+        }
+
+        /**
+         * ¿Se puede mover la cámara a este centro sin salir de la escena actual?
+         * <p>
+         * La escena cubre ±{@code CULL_HALF_M}; más lejos, el mapa se ve en
+         * pergamino hasta que llegue data para el nuevo centro. Se compara con
+         * el último OSM aplicado (centro real de la escena), no con la cámara.
+         * Sin escena (arranque en frío) devuelve false: la primera data fija
+         * el centro.
+         */
+        public boolean canRecenter(double lat, double lon) {
+            if (osmCenterLat == 0.0 && osmCenterLon == 0.0) return false;
+            double dLat = (lat - osmCenterLat) * 111320.0;
+            double dLon = (lon - osmCenterLon) * 111320.0
+                    * Math.cos(Math.toRadians(lat));
+            double d = Math.sqrt(dLat * dLat + dLon * dLon);
+            return d <= com.gpsquest96.render.IllustratedMap.CULL_HALF_M * 0.9;
+        }
+
+        /** ¿Hay ya una escena aplicada? (centro OSM conocido y distinto de 0,0). */
+        public boolean hasScene() {
+            return osmCenterLat != 0.0 || osmCenterLon != 0.0;
         }
 
         /**

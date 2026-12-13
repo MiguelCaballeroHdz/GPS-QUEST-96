@@ -84,6 +84,19 @@ public class GameEngine {
     // pasos que llegan antes del siguiente frame colapsan en un intento.
     private volatile boolean pendingWildEncounter = false;
 
+    // Encargo calle 12 dic, ítem 5: save state. Las peticiones del menú
+    // (hilo UI) se encolan y se consumen en update() tras stepFrame,
+    // en frontera de frame y en el hilo de emulación: capturar a mitad
+    // de instrucción dejaría la máquina a medias. El guardado periódico
+    // (~30 s) + al pausar hace que reabrir la app reanude sin intro.
+    private volatile boolean pendingSaveState = false;
+    private volatile boolean pendingLoadState = false;
+    private volatile boolean pendingRestartGame = false;
+    private volatile boolean saveStateDone = false;
+    private int framesSinceAutoSave = 0;
+    private static final int AUTO_SAVE_FRAMES = 1800; // ~30 s a 60 fps
+    private QuickStateStore quickStateStore;
+
     // Spec 019, slice 1: camino activo (Pathfinder + PathFollower). Lo
     // escribe el hilo principal (setPathDestination/clearPath) y lo consume
     // el hilo del sensor (onRealStep): el candado evita que un cambio de
@@ -285,10 +298,17 @@ public class GameEngine {
             saveManager.setRomPath(null);
             romPath = null;
         }
+        quickStateStore = new QuickStateStore(context.getFilesDir());
         if (romPath != null) {
             EmulatorBridge.RomInfo romInfo = emulatorBridge.loadRom(romPath);
             if (romInfo != null) {
+                currentRomInfo = romInfo;
                 Log.i(TAG, "ROM cargada: " + romInfo.title);
+                // Reanudación automática (ítem 5): si hay save state de
+                // esta ROM se aplica antes de arrancar la bomba de
+                // frames, así abrir el juego no pasa por la intro. Si el
+                // estado no valida, arranque normal desde SRAM.
+                resumeFromQuickState();
             } else {
                 Log.w(TAG, "Carga ROM fallida, pref limpiado (reimportar): " + romPath);
                 saveManager.setRomPath(null);
@@ -432,6 +452,25 @@ public class GameEngine {
      * sistema en pausa no pierda el progreso dentro del juego.
      */
     public void pause() {
+        // Capturar el save state en el hilo de emulación antes de
+        // pausar (espera acotada: si la bomba ya paró, el guardado
+        // periódico de ~30 s cubre la reanudación).
+        if (isRunning && currentRomInfo != null) {
+            saveStateDone = false;
+            pendingSaveState = true;
+            long deadline = System.currentTimeMillis() + 500;
+            while (!saveStateDone && System.currentTimeMillis() < deadline) {
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            if (!saveStateDone) {
+                Log.w(TAG, "Save state de pausa no confirmado en 500 ms");
+            }
+        }
         isPaused = true;
         if (emulatorBridge != null) {
             emulatorBridge.flushSram();
@@ -465,13 +504,25 @@ public class GameEngine {
      * Actualiza el estado del juego (llamado cada frame).
      */
     public void update() {
-        if (!isRunning || isPaused) return;
+        if (!isRunning) return;
+        // Peticiones de save state: se atienden también en pausa para
+        // que la captura de pause() no quede esperando a un frame que
+        // no va a correr; la máquina está quieta, la frontera es segura.
+        consumePendingStateRequests();
+        if (isPaused) return;
 
         // Ejecutar pipeline de emulaciÃƒÂ³n (CPU -> MMU -> PPU -> Renderer).
         // Un frame completo en un solo JNI (stepFrame): sin el loop Java
         // de ~17.5k llamadas por frame la bomba corrÃƒÂ­a a 4 fps y la
         // textura PPU pulsaba contra el refresco GL (titileo azul).
         emulationPipeline.getCpu().stepFrame();
+
+        // Guardado periódico del save state (~30 s): un kill del sistema
+        // reanuda cerca de donde iba el jugador, sin depender de onPause.
+        if (++framesSinceAutoSave >= AUTO_SAVE_FRAMES) {
+            framesSinceAutoSave = 0;
+            captureQuickState();
+        }
 
         // Spec 016, slice 3: sondear el estado del emulador una vez por frame.
         checkEmulatorState();
@@ -487,12 +538,18 @@ public class GameEngine {
         // Actualizar clima periÃƒÂ³dicamente
         updateWeather();
 
-        // Verificar geovallas (RULES.md Â§2, Â§4)
-        double[] coords = controlModeManager.getCurrentCoordinates();
-        android.location.Location playerLoc = new android.location.Location("gps");
-        playerLoc.setLatitude(coords[0]);
-        playerLoc.setLongitude(coords[1]);
-        geofenceManager.updatePlayerLocation(playerLoc, eventFlags);
+        // Verificar geovallas (RULES.md §2, §4) SOLO con fix real:
+        // evaluar el agua con coordenadas simuladas de Sofá dejaba
+        // nearWater pegado al punto simulado y CAMBIAR MODO nunca
+        // podía tener éxito (diagnóstico calle 12 dic).
+        if (controlModeManager.getRealFixCount() > 0) {
+            double[] coords = controlModeManager.getRealLocation();
+            android.location.Location playerLoc =
+                    new android.location.Location("gps");
+            playerLoc.setLatitude(coords[0]);
+            playerLoc.setLongitude(coords[1]);
+            geofenceManager.updatePlayerLocation(playerLoc, eventFlags);
+        }
     }
 
     /**
@@ -551,6 +608,11 @@ public class GameEngine {
         // sin guardar; el siguiente fix lo reintenta y evalua fresco.
         if (routeSavePending && !persistRouteProgress("reintento")) return;
         if (routeProgress.isFinished()) return;
+        // Encargo calle 12 dic: en pausa segura se pausa la RUTA (no se
+        // evalua ningun fix ni se resuelven nodos); el avatar sigue
+        // moviendose con el conductor por rumbo en MainActivity. Al
+        // reanudar, el siguiente fix evalua fresco.
+        if (safeModePaused) return;
 
         double[] real = controlModeManager.getRealLocation();
         RouteValidator.RomSnapshot cur =
@@ -813,6 +875,10 @@ public class GameEngine {
      */
     public boolean onRealStep(int stepCount) {
         if (stepCount == lastEvaluatedStep) return false; // sin paso nuevo
+        // El sensor puede entregar pasos en lote (tras pausa): cada
+        // paso nuevo consume su dirección de camino, no solo una.
+        int newSteps = (stepCount > lastEvaluatedStep)
+                ? Math.min(stepCount - lastEvaluatedStep, 20) : 1;
         if (stepCount < lastEvaluatedStep) {
             // El podometro se reinicio (reboot del sensor): no perder pasos.
             Log.i(TAG, "Podometro reiniciado: " + lastEvaluatedStep
@@ -838,7 +904,9 @@ public class GameEngine {
         // Spec 019, slice 1: un paso real = una dirección del camino (M3).
         // El camino avanza aunque la puerta de encuentro diga que no: el
         // sprite camina igual; solo el encuentro se encola o no.
-        consumePathStep(map);
+        for (int i = 0; i < newSteps; i++) {
+            consumePathStep(map);
+        }
         return decision == WildEncounterGate.Decision.ALLOW;
     }
 
@@ -864,8 +932,10 @@ public class GameEngine {
         Pathfinder.Direction direction = null;
         boolean pathPaused = false;
         synchronized (pathLock) {
-            // Spec 019 M9: junto a una vía mayor el sprite espera; el
-            // camino se conserva tal cual y se reanuda al alejarse.
+            // Encargo calle 12 dic: en pausa segura el camino no
+            // consume pasos (la ruta se pausa); el avatar se mueve con
+            // el conductor por rumbo y al reanudar el camino se
+            // recalcula desde la casilla ROM actual.
             if (safeModePaused) return;
             if (pathFollower == null) return;
             if (pathFollower.isStaleForMap(map[0], map[1])) {
@@ -954,8 +1024,9 @@ public class GameEngine {
      * el mismo pulso de 350 ms del camino.
      */
     public UnstuckHandler.ButtonPress pressUnstuckButton() {
-        // Spec 019 M9: ni el botón mueve al sprite junto a una vía mayor.
-        if (safeModePaused) return UnstuckHandler.ButtonPress.safePaused();
+        // Encargo calle 12 dic: Desatorar es movimiento iniciado por el
+        // jugador (tipicamente para alejarse de la via): se permite
+        // tambien en pausa segura; lo que se pausa es la ruta.
         synchronized (pathLock) {
             return unstuckHandler.pressButton(pathFollower,
                     System.currentTimeMillis());
@@ -963,24 +1034,41 @@ public class GameEngine {
     }
 
     /**
-     * Spec 019, slice 3 (M9): evalúa el Modo Seguro con un fix real y
-     * los datos OSM ya en memoria (sin red nueva). La llama MainActivity
-     * en cada refresco del HUD (1 s) con el último fix y el acumulador
-     * OSM. Pausado, {@link #consumePathStep} no consume pasos y el
-     * botón Desatorar no mueve al sprite; al alejarse, se reanuda solo.
+     * Spec 019, slice 3 (M9) + encargo calle 12 dic: evalúa el Modo
+     * Seguro con rumbo, precisión y frescura del fix. La pausa detiene
+     * la ruta (sin evaluar fixes ni consumir el camino), nunca congela
+     * al avatar: MainActivity lo mueve con el conductor por rumbo y
+     * al reanudar el camino se recalcula desde la casilla ROM actual.
      * Solo se avisa al listener en la transición.
      *
      * @return la transición de esta evaluación (NONE si no cambió nada)
      */
     public SafeModeGuard.Transition updateSafeMode(double lat, double lon,
+            double headingDeg, double accuracyM, long fixTimeMs,
             java.util.List<OsmDataFetcher.OsmElement> elements) {
-        SafeModeGuard.Transition transition = safeModeGuard.update(lat, lon, elements);
+        SafeModeGuard.Transition transition = safeModeGuard.update(
+                lat, lon, headingDeg, accuracyM, fixTimeMs,
+                System.currentTimeMillis(), elements);
+        return applySafeModeTransition(transition);
+    }
+
+    /** Compatibilidad: evaluación por proximidad sin rumbo ni precisión. */
+    public SafeModeGuard.Transition updateSafeMode(double lat, double lon,
+            java.util.List<OsmDataFetcher.OsmElement> elements) {
+        return applySafeModeTransition(safeModeGuard.update(lat, lon, elements));
+    }
+
+    private SafeModeGuard.Transition applySafeModeTransition(
+            SafeModeGuard.Transition transition) {
         if (transition == SafeModeGuard.Transition.NONE) {
             return transition;
         }
         safeModePaused = safeModeGuard.isPaused();
         Log.i(TAG, "019 Modo Seguro: " + (safeModePaused
-                ? "pausa junto a una vía mayor (M9)" : "reanudado al alejarse (M9)"));
+                ? "ruta en pausa (cruce de vía mayor)" : "ruta reanudada"));
+        if (!safeModePaused) {
+            recalcPathFromCurrentTile();
+        }
         if (listener != null) {
             final boolean pausedNow = safeModePaused;
             mainHandler.post(new Runnable() {
@@ -995,7 +1083,44 @@ public class GameEngine {
         return transition;
     }
 
-    /** ¿El Modo Seguro tiene pausado al sprite ahora mismo (M9)? */
+    /**
+     * Encargo calle 12 dic: al reanudar, el sprite se movió con el
+     * conductor por rumbo durante la pausa, así que el camino se
+     * recalcula desde la casilla ROM actual al mismo destino. Sin
+     * camino nuevo el camino se limpia (el sprite espera, M3/M4).
+     */
+    private void recalcPathFromCurrentTile() {
+        synchronized (pathLock) {
+            if (pathFollower == null || emulatorBridge == null) return;
+            int[] map = emulatorBridge.getCurrentMap();
+            if (map == null || map.length < 4) return;
+            if (pathFollower.isStaleForMap(map[0], map[1])) {
+                pathFollower = null;
+                return;
+            }
+            int destX = pathFollower.destX();
+            int destY = pathFollower.destY();
+            java.util.List<Pathfinder.Direction> newPath = Pathfinder.findPath(
+                    pathFollower.grid(), map[3], map[2], destX, destY);
+            if (newPath.isEmpty()) {
+                Log.i(TAG, "019 reanudado sin camino desde (" + map[3] + ","
+                        + map[2] + "), camino limpio (M4)");
+                pathFollower = null;
+                return;
+            }
+            pathFollower = new PathFollower(pathFollower.grid(), newPath,
+                    map[3], map[2], destX, destY);
+            Log.i(TAG, "019 camino recalculado al reanudar: "
+                    + newPath.size() + " pasos");
+        }
+    }
+
+    /** Limpia la pausa segura (Sofá, ruta cancelada): avisa si estaba pausado. */
+    public void clearSafeModePause() {
+        applySafeModeTransition(safeModeGuard.clearPause());
+    }
+
+    /** ¿La ruta está en pausa por Modo Seguro ahora mismo (M9)? */
     public boolean isSafeModePaused() {
         return safeModePaused;
     }
@@ -1082,6 +1207,10 @@ public class GameEngine {
             @Override
             public void onError(String message) {
                 Log.e(TAG, "Error obteniendo clima: " + message);
+                // Encargo calle 12 dic: un fallo de red no silencia el
+                // clima un minuto entero; se reintenta a los 15 s.
+                lastWeatherFetchMs = System.currentTimeMillis()
+                        - WEATHER_INTERVAL_MS + 15000L;
             }
         });
     }
@@ -1155,6 +1284,9 @@ public class GameEngine {
         if (romInfo != null) {
             currentRomInfo = romInfo;
             saveManager.setRomPath(romPath);
+            // Reanudar el save state de esta ROM en el próximo frame
+            // (hilo de emulación), igual que en initialize().
+            pendingLoadState = true;
             return true;
         }
         return false;
@@ -1197,6 +1329,85 @@ public class GameEngine {
         } catch (Throwable t) {
             Log.e(TAG, "No se pudo recargar la ROM", t);
             return false;
+        }
+    }
+
+    // ═══ Save state (encargo calle 12 dic, ítem 5) ═══
+
+    /** Pide guardar el estado (menú). Se aplica en el próximo frame. */
+    public void requestSaveState() {
+        pendingSaveState = true;
+    }
+
+    /** Pide cargar el estado guardado (menú). Próximo frame. */
+    public void requestLoadState() {
+        pendingLoadState = true;
+    }
+
+    /**
+     * Pide reiniciar el juego desde cero: borra el save state y recarga
+     * la ROM (el .sav de batería no se toca). Sin borrar el estado, la
+     * reanudación automática lo resucitaría en la siguiente apertura.
+     */
+    public void requestRestartGame() {
+        pendingRestartGame = true;
+    }
+
+    public boolean hasQuickState() {
+        return quickStateStore != null && currentRomInfo != null
+                && quickStateStore.has(currentRomInfo.gameCode);
+    }
+
+    private void consumePendingStateRequests() {
+        if (pendingRestartGame) {
+            pendingRestartGame = false;
+            if (quickStateStore != null && currentRomInfo != null) {
+                quickStateStore.delete(currentRomInfo.gameCode);
+            }
+            reloadRom(true);
+            Log.i(TAG, "Juego reiniciado (save state borrado)");
+            return;
+        }
+        if (pendingSaveState) {
+            pendingSaveState = false;
+            captureQuickState();
+            saveStateDone = true;
+        }
+        if (pendingLoadState) {
+            pendingLoadState = false;
+            resumeFromQuickState();
+        }
+    }
+
+    /** Solo hilo de emulación (o initialize, antes de la bomba). */
+    private void captureQuickState() {
+        if (quickStateStore == null || currentRomInfo == null
+                || emulatorBridge == null) {
+            return;
+        }
+        byte[] state = emulatorBridge.saveStateBytes();
+        if (state != null
+                && quickStateStore.write(currentRomInfo.gameCode, state)) {
+            Log.i(TAG, "Save state guardado (" + state.length + " B)");
+        } else {
+            Log.w(TAG, "No se pudo guardar el save state");
+        }
+    }
+
+    /** Solo hilo de emulación (o initialize, antes de la bomba). */
+    private void resumeFromQuickState() {
+        if (quickStateStore == null || currentRomInfo == null
+                || emulatorBridge == null) {
+            return;
+        }
+        byte[] state = quickStateStore.read(currentRomInfo.gameCode);
+        if (state == null) {
+            return;
+        }
+        if (emulatorBridge.loadStateBytes(state)) {
+            Log.i(TAG, "Save state reanudado sin pasar por la intro");
+        } else {
+            Log.w(TAG, "Save state rechazado por el core; arranque normal");
         }
     }
 

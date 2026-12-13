@@ -78,14 +78,6 @@
         android:theme="@style/Theme.GPSQuest96"
         tools:targetApi="34">
 
-        <!-- ═══════════════════════════════════════════════════
-             ACTIVIDAD DE CONFIGURACIÓN (vía engranes, sin LAUNCHER)
-             ═══════════════════════════════════════════════════ -->
-        <activity
-            android:name=".ui.ConfigActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
         <activity
             android:name=".ui.IntroActivity"
             android:exported="false"

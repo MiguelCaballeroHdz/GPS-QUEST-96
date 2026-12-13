@@ -50,9 +50,14 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/app/src/main/java/com/gpsquest96/render/TileAtlas.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/emulator/core/EmulationPipeline.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/emulator/AudioStats.java" \
+    "$ROOT/app/src/main/java/com/gpsquest96/emulator/ControlModeManager.java" \
+    "$ROOT/app/src/main/java/com/gpsquest96/emulator/QuickStateStore.java" \
+    "$ROOT/app/src/main/java/com/gpsquest96/ui/RomDisplayName.java" \
     "$ROOT/tools/host-test/java/test/hosttest/PuebloHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/GeofenceHostTest.java" \
     "$ROOT/tools/host-test/java/test/com/gpsquest96/gps/OsmClassifyHostTest.java" \
+    "$ROOT/tools/host-test/java/test/com/gpsquest96/gps/OsmBodyHostTest.java" \
+    "$ROOT/tools/host-test/java/test/com/gpsquest96/gps/OsmCacheKeyHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteValidatorHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteProgressHostTest.java" \
@@ -68,12 +73,17 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/tools/host-test/java/test/hosttest/IllustratedMapHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/SpriteExtractorHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/AvatarSpritesHostTest.java" \
-    "$ROOT/tools/host-test/java/test/hosttest/AudioStatsHostTest.java"
+    "$ROOT/tools/host-test/java/test/hosttest/AudioStatsHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/ControlModeHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/OsmAccumulatorHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/QuickStateHostTest.java"
 
 CP="$OUT:$JSON_JAR"
 $JAVA -cp "$CP" hosttest.PuebloHostTest
 $JAVA -cp "$CP" hosttest.GeofenceHostTest
 $JAVA -cp "$CP" com.gpsquest96.gps.OsmClassifyHostTest
+$JAVA -cp "$CP" com.gpsquest96.gps.OsmBodyHostTest
+$JAVA -cp "$CP" com.gpsquest96.gps.OsmCacheKeyHostTest
 $JAVA -cp "$CP" hosttest.RouteHostTest
 $JAVA -cp "$CP" hosttest.RouteValidatorHostTest
 $JAVA -cp "$CP" hosttest.RouteProgressHostTest
@@ -90,6 +100,9 @@ $JAVA -cp "$CP" hosttest.IllustratedMapHostTest
 $JAVA -cp "$CP" hosttest.SpriteExtractorHostTest
 $JAVA -cp "$CP" hosttest.AvatarSpritesHostTest
 $JAVA -cp "$CP" hosttest.AudioStatsHostTest
+$JAVA -cp "$CP" hosttest.ControlModeHostTest
+$JAVA -cp "$CP" hosttest.OsmAccumulatorHostTest
+$JAVA -cp "$CP" hosttest.QuickStateHostTest
 
 rm -rf "$OUT"
 echo "HOST TESTS JAVA OK"

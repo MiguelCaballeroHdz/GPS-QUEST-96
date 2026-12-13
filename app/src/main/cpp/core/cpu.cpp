@@ -1,4 +1,5 @@
 ﻿#include "core/cpu.h"
+#include "core/save_state.h"
 #include "core/mmu.h"
 #include "core/ppu.h"
 
@@ -867,7 +868,25 @@ void Cpu::writeWord(uint16_t address, uint16_t value) {
     writeByte(address + 1, (value >> 8) & 0xFF);
 }
 
+void Cpu::saveState(std::vector<uint8_t>& out) const {
+    ssWriteU8(out, a_); ssWriteU8(out, b_); ssWriteU8(out, c_);
+    ssWriteU8(out, d_); ssWriteU8(out, e_); ssWriteU8(out, f_);
+    ssWriteU8(out, h_); ssWriteU8(out, l_);
+    ssWriteU16(out, sp_); ssWriteU16(out, pc_);
+    ssWriteBool(out, halted_); ssWriteBool(out, ime_);
+    ssWriteBool(out, imePending_); ssWriteBool(out, haltBug_);
+}
+
+bool Cpu::loadState(const uint8_t* data, size_t size, size_t& off) {
+    return ssReadU8(data, size, off, a_) && ssReadU8(data, size, off, b_)
+        && ssReadU8(data, size, off, c_) && ssReadU8(data, size, off, d_)
+        && ssReadU8(data, size, off, e_) && ssReadU8(data, size, off, f_)
+        && ssReadU8(data, size, off, h_) && ssReadU8(data, size, off, l_)
+        && ssReadU16(data, size, off, sp_) && ssReadU16(data, size, off, pc_)
+        && ssReadBool(data, size, off, halted_)
+        && ssReadBool(data, size, off, ime_)
+        && ssReadBool(data, size, off, imePending_)
+        && ssReadBool(data, size, off, haltBug_);
+}
+
 } // namespace gpsquest96
-
-
-
