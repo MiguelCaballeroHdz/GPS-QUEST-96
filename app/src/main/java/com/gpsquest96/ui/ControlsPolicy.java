@@ -1,0 +1,67 @@
+package com.gpsquest96.ui;
+
+/**
+ * Politica de controles en pantalla (spec 019, slice 5; hallazgo de
+ * calle 2026-12-12).
+ *
+ * Regla de Miguel: todo evento que pida input (combate, menu del
+ * juego, pausa) muestra controles automaticamente, sin importar el
+ * modo. El modo (GPS Real / Modo Sofa) solo decide como te mueves en
+ * el mapa, no si puedes jugar.
+ *
+ * Antes de este slice la visibilidad del joystick dependia solo del
+ * modo: en GPS Real quedaba oculto tambien en combate, y su listener
+ * ignoraba el tacto fuera de Modo Sofa. Resultado en calle: combate
+ * a pantalla completa sin cruceta; la unica salida era forzar Sofa.
+ *
+ * Java puro, sin Android: la MainActivity traduce su estado
+ * (ControlMode + EmulatorState + fix) a estos booleanos y aplica el
+ * resultado. Asi la regla se verifica en host sin POCO.
+ */
+public final class ControlsPolicy {
+
+    private ControlsPolicy() {
+    }
+
+    /** Que hace el joystick cuando el jugador lo mueve. */
+    public enum JoystickAction {
+        /** Mueve la posicion simulada del mapa y alimenta la cruceta (Sofa). */
+        MAP_AND_JOYPAD,
+        /** Solo alimenta la cruceta de la ROM: ni mapa ni pasos (evento en GPS Real). */
+        JOYPAD_ONLY,
+        /** Ignorar el tacto (GPS Real en el mapa: manda la caminata). */
+        IGNORE
+    }
+
+    /**
+     * El estado del emulador pide input direccional del jugador.
+     * BATTLE (elegir luchar/capturar/huir), MENU y PAUSE si; MAP no
+     * (ahi manda el modo); BOOT/INTRO no (basta el pad A/B/START,
+     * siempre visible). El dialogo con NPC hoy no tiene estado propio
+     * en el motor: queda como limitacion conocida, no se inventa.
+     */
+    public static boolean needsDirectionalInput(boolean battle, boolean menu, boolean pause) {
+        return battle || menu || pause;
+    }
+
+    /**
+     * Joystick visible si: Modo Sofa, o todavia no hay fix GPS (entrada
+     * tactil desde el cuadro cero), o hay un evento que pide input.
+     */
+    public static boolean joystickVisible(boolean sofaMode, boolean hasGpsFix,
+                                          boolean needsInput) {
+        return sofaMode || !hasGpsFix || needsInput;
+    }
+
+    /**
+     * Enrutado del tacto del joystick. En Sofa mueve mapa + cruceta
+     * (comportamiento historico). En GPS Real con evento solo cruceta:
+     * nunca toca la posicion simulada ni el podometro. En GPS Real en
+     * el mapa se ignora aunque un toque residual llegue.
+     */
+    public static JoystickAction joystickAction(boolean sofaMode, boolean needsInput) {
+        if (sofaMode) return JoystickAction.MAP_AND_JOYPAD;
+        if (needsInput) return JoystickAction.JOYPAD_ONLY;
+        return JoystickAction.IGNORE;
+    }
+}

@@ -168,6 +168,12 @@ Resumen de `memory/archivo/estado_actual-2026-11.md` + `tasks-2026-11.md`. Solo 
 - F. Bloque verde oscuro al inicio → fallback sin datos OSM + carga en frío.
 - G. Repetir la caminata con log en vivo para cerrar el acta.
 
+**Sesión dom 13 dic 06:00 — 019 slice 5 controles automáticos en eventos (esta sesión).**
+- Hallazgo de calle 12 dic: combate en GPS Real sin cruceta ni joystick; la única salida era forzar Modo Sofá. Causa raíz: la visibilidad del joystick dependía solo del modo y su listener ignoraba el tacto fuera de Sofá.
+- Rama `019-slice-5-controles-evento` (base slice 3 `9ef3ee8`, apilada tras #16; al fusionar #17 puede pedir rebase en MainActivity): `ControlsPolicy.java` (Java puro: BATTLE/MENU/PAUSE piden input; joystick visible en Sofa, sin fix o con evento; en GPS Real con evento el tacto solo alimenta la cruceta, ni mapa ni pasos) + cableado en MainActivity (`refreshJoystickVisibility` única puerta, `lastEmulatorState`, encuentro salvaje muestra controles de inmediato, botón Desatorar se oculta durante el evento para no pisarse con el joystick).
+- Host verificado en esta VM (JDK 17): suite Java completa OK, `ControlsPolicyHostTest` 13 comprobaciones nuevas, 0 fallos. `assembleDebug` no verificable aquí: falta build en PC + gate POCO (combate en GPS Real elegible sin forzar Sofá; al terminar, el joystick se oculta solo).
+- Limitación honesta: el diálogo con NPC no tiene estado propio en el motor, así que no dispara controles todavía; BOOT/INTRO se quedan con el pad A/B/START (siempre visible). Siguiente según diagnóstico 12 dic: CAMBIAR MODO forzable + Modo Seguro que no congele el avatar (diagnóstico primero). Pendientes sin cambio: merges #14→#15→#16→#17 (+ viejos #8→#9→#11→#12), volcado 005, criterios 6/8/9/10, gate 009 ruta 29, borrar rama vacía `019-slice-3-safemode`, PR #18 (encargo MAPA) sin fusionar.
+
 **Alcance**
 - Solo Motor Retro de 8 bits. GBA (ARM7TDMI) diferido, con spec y carpeta propias.
 - Post-game §8 congelado: no es MVP (`memory/archivo/POSTGAME.md`).

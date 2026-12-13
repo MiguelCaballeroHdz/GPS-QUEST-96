@@ -101,6 +101,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     // Spec 019, slice 2 (M7): botón Desatorar (un paso atrás por el
     // camino). Solo visible con camino activo (updateUnstuckButton).
     private Button btnUnstuck;
+
+    // Spec 019, slice 5: ultimo estado del emulador, para que los
+    // eventos que piden input muestren controles en cualquier modo
+    // (ControlsPolicy). Null hasta el primer aviso del motor.
+    private GameEngine.EmulatorState lastEmulatorState;
     private TextView tvModeIndicator;
     private TextView tvHudTime;
     private TextView tvHudSteps;
@@ -2907,6 +2912,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             @Override
             public void onMove(float x, float y) {
                 ControlModeManager.ControlMode mode = gameEngine.getControlModeManager().getCurrentMode();
+                // Spec 019 slice 5: en GPS Real con evento (combate/menu)
+                // el joystick solo alimenta la cruceta; ni mapa ni pasos.
+                if (ControlsPolicy.joystickAction(
+                        mode == ControlModeManager.ControlMode.SOFA,
+                        emulatorNeedsInput()) == ControlsPolicy.JoystickAction.JOYPAD_ONLY) {
+                    applyJoypad(x, y);
+                    return;
+                }
                 if (mode == ControlModeManager.ControlMode.SOFA) {
                     // Fisica de sofa a paso humano (1.4 m/s): el paso fijo
                     // 0.0001/evento (~11 m) volaba kilometros por fling y
@@ -3036,10 +3049,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         gameEngine.updateSafeMode(fix.getLatitude(), fix.getLongitude(), snapshot);
     }
 
-    /** Visibilidad del botón Desatorar: solo con camino activo. */
+    /**
+     * Visibilidad del botón Desatorar: solo con camino activo y sin
+     * evento en curso (slice 5: en combate el hueco es del joystick).
+     */
     private void updateUnstuckButton() {
         if (btnUnstuck == null || gameEngine == null) return;
-        btnUnstuck.setVisibility(gameEngine.hasActivePath()
+        btnUnstuck.setVisibility(gameEngine.hasActivePath() && !emulatorNeedsInput()
                 ? View.VISIBLE : View.GONE);
     }
 
@@ -3081,7 +3097,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (mode == ControlModeManager.ControlMode.GPS_REAL) {
             tvModeIndicator.setText("GPS Real");
             tvModeIndicator.setTextColor(0xFF00FF00);
-            joystickView.setVisibility(View.GONE);
+            refreshJoystickVisibility();
             // Sin ROM el panel vuelve (con ROM sigue oculto por applySavedState).
             if (startPanel != null
                     && gameEngine.getSaveManager().getRomPath() == null) {
@@ -3090,7 +3106,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         } else {
             tvModeIndicator.setText("Modo Sofá");
             tvModeIndicator.setTextColor(0xFFFFFF00);
-            joystickView.setVisibility(View.VISIBLE);
+            refreshJoystickVisibility();
             // En SofÃ¡ el mapa es tÃ¡ctil: colapsar panel superior (ROM vÃ­a engrane).
             if (startPanel != null) startPanel.setVisibility(View.GONE);
         }
@@ -3101,11 +3117,30 @@ public class MainActivity extends Activity implements SensorEventListener {
      * GPS Real con fix. Sin esperar GPU ni red (updateModeUI manda despuÃ©s).
      */
     private void assertJoystickVisibility() {
-        if (joystickView == null) return;
+        refreshJoystickVisibility();
+    }
+
+    /** Spec 019 slice 5: el estado actual pide input direccional. */
+    private boolean emulatorNeedsInput() {
+        return ControlsPolicy.needsDirectionalInput(
+                lastEmulatorState == GameEngine.EmulatorState.BATTLE,
+                lastEmulatorState == GameEngine.EmulatorState.MENU,
+                lastEmulatorState == GameEngine.EmulatorState.PAUSE);
+    }
+
+    /**
+     * Spec 019 slice 5: unica puerta de visibilidad del joystick.
+     * Visible en Sofa, sin fix, o con evento que pide input (combate
+     * en GPS Real incluido); oculto solo en GPS Real caminando el mapa.
+     */
+    private void refreshJoystickVisibility() {
+        if (joystickView == null || gameEngine == null) return;
         boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
-                == ControlModeManager.ControlMode.SOFA
-                || getLastLocationFix() == null;
-        joystickView.setVisibility(sofa ? View.VISIBLE : View.GONE);
+                == ControlModeManager.ControlMode.SOFA;
+        boolean visible = ControlsPolicy.joystickVisible(
+                sofa, getLastLocationFix() != null, emulatorNeedsInput());
+        joystickView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (visible) joystickView.bringToFront();
     }
 
     private void setupHudUpdater() {
@@ -3315,6 +3350,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 public void run() {
                     try {
                         showBlockMessage("¡Criatura salvaje #" + species + " Nivel " + level + "!");
+                        lastEmulatorState = GameEngine.EmulatorState.BATTLE;
+                        refreshJoystickVisibility();
                         applyViewMode(true);
                     } catch (Throwable t) {
                         Log.w("GameEngine", "Auto-switch batalla omitido", t);
@@ -3330,7 +3367,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             // BATTLE -> pantalla completa; MAP -> mapa real; INTRO/BOOT no
             // abren el mapa aun; MENU/PAUSE no cambian la vista.
             if (newState == null) return;
+            lastEmulatorState = newState;
             Log.i("GameEngine", "016 estado emulador: " + newState);
+            // Spec 019 slice 5: controles segun evento, no solo segun modo.
+            refreshJoystickVisibility();
             switch (newState) {
                 case BATTLE:
                     applyViewMode(true);
