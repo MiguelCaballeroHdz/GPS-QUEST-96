@@ -3237,7 +3237,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         tvHudTime.setText(sdf.format(new Date()));
 
         // PodÃ³metro
-        tvHudSteps.setText("Pasos: " + stepCount);
+        tvHudSteps.setText(stepSensorProblem != null
+                ? "Pasos: " + stepSensorProblem
+                : "Pasos: " + stepCount);
 
         // Clima (RULES.md Â§6)
         // Encargo calle 12 dic: antes esta linea pisaba cada segundo
@@ -3314,20 +3316,41 @@ public class MainActivity extends Activity implements SensorEventListener {
      * PodÃ³metro hardware (RULES Â§3). Registro con try-catch para
      * dispositivos sin sensor (KitKat modificado, emuladores).
      */
+    // Diagnóstico del podómetro (encargo calle 12 dic): si no cuenta,
+    // el HUD dice por qué en vez de un 0 mudo.
+    private volatile String stepSensorProblem = null;
+
     private void registerStepCounter() {
         try {
             if (sensorManager == null) {
                 sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
             }
-            if (sensorManager == null) return;
-            stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
-            if (stepSensor != null) {
-                sensorManager.registerListener(this, stepSensor,
-                        SensorManager.SENSOR_DELAY_NORMAL);
+            if (sensorManager == null) {
+                stepSensorProblem = "sin sensor";
+                Log.w("GameEngine", "Podómetro: sin SensorManager");
+                return;
             }
+            if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(
+                    android.Manifest.permission.ACTIVITY_RECOGNITION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                stepSensorProblem = "sin permiso";
+                Log.w("GameEngine", "Podómetro: ACTIVITY_RECOGNITION denegado");
+                return;
+            }
+            stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+            if (stepSensor == null) {
+                stepSensorProblem = "sin sensor";
+                Log.w("GameEngine", "Podómetro: TYPE_STEP_COUNTER ausente");
+                return;
+            }
+            boolean ok = sensorManager.registerListener(this, stepSensor,
+                    SensorManager.SENSOR_DELAY_NORMAL);
+            stepSensorProblem = ok ? null : "sin sensor";
+            Log.i("GameEngine", "Podómetro registrado: " + ok);
         } catch (Exception e) {
             Log.w("GameEngine", "Podómetro no disponible", e);
             stepSensor = null;
+            stepSensorProblem = "sin sensor";
         }
     }
 
