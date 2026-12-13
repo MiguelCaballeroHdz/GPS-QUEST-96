@@ -20,7 +20,27 @@ public class ControlModeManager {
 
     private ControlMode currentMode = ControlMode.GPS_REAL;
     private boolean gpsNearWater = false;
+    // Encargo calle 12 dic: gpsEnabled = proveedor GPS activo + permiso.
+    // Antes significaba "ultimo fix a < 7 km/h" y vetaba el modo por
+    // velocidad; el filtro de velocidad vive ahora en walkingSpeed y
+    // solo manda sobre el podometro (RULES §3).
     private boolean gpsEnabled = false;
+    private boolean walkingSpeed = false;
+    // Sofa puesto por el sistema (arranque sin fix, agua, acciones de
+    // ruta) vs elegido por el jugador: el automatico se promueve solo
+    // a GPS Real al llegar el primer fix o al salir del agua.
+    private boolean sofaChosenByUser = false;
+    // El jugador forzo GPS Real junto al agua: su eleccion manda hasta
+    // salir y reentrar en la zona.
+    private boolean userForcedGpsOverWater = false;
+
+    /** Resultado de alternar el modo con el boton CAMBIAR MODO. */
+    public enum ToggleOutcome {
+        TO_GPS,
+        TO_SOFA,
+        /** Sin proveedor GPS activo o sin permiso: no se cambio nada. */
+        BLOCKED_NO_PROVIDER
+    }
 
     // Coordenadas simuladas (Modo SofÃ¡) - Xalapa Centro por defecto
     private double simLatitude = 19.5275;
@@ -49,34 +69,75 @@ public class ControlModeManager {
     }
 
     /**
-     * Cambia el modo de control.
-     * No se puede activar GPS Real si hay riesgo de agua cercana.
+     * Cambia el modo de control (programatico: arranque, acciones de
+     * ruta). GPS Real solo se bloquea sin proveedor/permiso o junto al
+     * agua sin forzado del jugador. El Sofa programatico es automatico:
+     * se promueve solo cuando llegue el primer fix o se salga del agua.
      */
     public boolean setMode(ControlMode mode) {
-        if (mode == ControlMode.GPS_REAL && gpsNearWater) {
-            // RULES.md Â§2: Forzar Modo SofÃ¡ en zonas de riesgo
-            return false;
-        }
-
         if (mode == ControlMode.GPS_REAL && !gpsEnabled) {
             return false;
         }
+        if (mode == ControlMode.GPS_REAL && gpsNearWater
+                && !userForcedGpsOverWater) {
+            // RULES.md §2: Forzar Modo Sofa en zonas de riesgo
+            return false;
+        }
+        if (mode == ControlMode.SOFA) {
+            sofaChosenByUser = false;
+        }
+        applyMode(mode);
+        return true;
+    }
 
+    /**
+     * Cambio manual del jugador (boton CAMBIAR MODO): inmediato y
+     * forzable. Entra en GPS Real aunque aun no haya fix (la UI muestra
+     * "buscando senal") y aunque haya agua cerca (su eleccion manda
+     * hasta salir y reentrar en la zona). El unico bloqueo duro es sin
+     * proveedor GPS activo o sin permiso.
+     */
+    public boolean setModeManual(ControlMode mode) {
+        if (mode == ControlMode.GPS_REAL && !gpsEnabled) {
+            return false;
+        }
+        if (mode == ControlMode.SOFA) {
+            sofaChosenByUser = true;
+            userForcedGpsOverWater = false;
+        } else {
+            sofaChosenByUser = false;
+            userForcedGpsOverWater = gpsNearWater;
+        }
+        applyMode(mode);
+        return true;
+    }
+
+    private void applyMode(ControlMode mode) {
         currentMode = mode;
         if (listener != null) {
             listener.onModeChanged(mode);
         }
-        return true;
+    }
+
+    /**
+     * Alterna entre modos con resultado explicito: el boton nunca
+     * falla en silencio (encargo calle 12 dic).
+     */
+    public ToggleOutcome toggleModeDetailed() {
+        if (currentMode == ControlMode.GPS_REAL) {
+            setModeManual(ControlMode.SOFA);
+            return ToggleOutcome.TO_SOFA;
+        }
+        return setModeManual(ControlMode.GPS_REAL)
+                ? ToggleOutcome.TO_GPS
+                : ToggleOutcome.BLOCKED_NO_PROVIDER;
     }
 
     /**
      * Alterna entre modos.
      */
     public ControlMode toggleMode() {
-        ControlMode newMode = (currentMode == ControlMode.GPS_REAL)
-                ? ControlMode.SOFA
-                : ControlMode.GPS_REAL;
-        setMode(newMode);
+        toggleModeDetailed();
         return currentMode;
     }
 
@@ -86,13 +147,31 @@ public class ControlModeManager {
      */
     public void setGpsNearWater(boolean nearWater) {
         this.gpsNearWater = nearWater;
-        if (nearWater && currentMode == ControlMode.GPS_REAL) {
-            // RULES.md Â§2: Forzar cambio a Modo SofÃ¡
-            currentMode = ControlMode.SOFA;
-            if (listener != null) {
-                listener.onModeChanged(ControlMode.SOFA);
-            }
+        if (nearWater && currentMode == ControlMode.GPS_REAL
+                && !userForcedGpsOverWater) {
+            // RULES.md §2: Forzar cambio a Modo Sofa (automatico: se
+            // promueve solo al salir del agua si el jugador no eligio
+            // Sofa a mano).
+            sofaChosenByUser = false;
+            applyMode(ControlMode.SOFA);
         }
+        if (!nearWater) {
+            // Salir del agua caduca el forzado manual: reentrar vuelve
+            // a forzar Sofa por defecto.
+            userForcedGpsOverWater = false;
+            promoteAutoSofaIfReady();
+        }
+    }
+
+    /**
+     * Promueve un Sofa automatico a GPS Real cuando ya hay con que:
+     * proveedor activo, al menos un fix y sin agua cerca. El Sofa
+     * elegido por el jugador nunca se promueve solo.
+     */
+    private void promoteAutoSofaIfReady() {
+        if (currentMode != ControlMode.SOFA || sofaChosenByUser) return;
+        if (!gpsEnabled || gpsNearWater || realFixCount == 0) return;
+        applyMode(ControlMode.GPS_REAL);
     }
 
     /**
@@ -111,6 +190,7 @@ public class ControlModeManager {
         this.realLatitude = lat;
         this.realLongitude = lon;
         realFixCount++;
+        promoteAutoSofaIfReady();
     }
 
     /**
@@ -123,6 +203,7 @@ public class ControlModeManager {
         this.realLongitude = lon;
         this.realAccuracyM = (accuracyM > 0) ? accuracyM : Float.NaN;
         realFixCount++;
+        promoteAutoSofaIfReady();
     }
 
     /**
@@ -175,7 +256,27 @@ public class ControlModeManager {
      * RULES.md Â§3: Solo en Modo GPS Real con velocidad de caminata.
      */
     public boolean shouldCountSteps() {
-        return currentMode == ControlMode.GPS_REAL && gpsEnabled;
+        return currentMode == ControlMode.GPS_REAL && gpsEnabled
+                && walkingSpeed;
+    }
+
+    /** Velocidad de caminata (< 7 km/h) del ultimo fix, derivada si el proveedor no la trae. */
+    public void setWalkingSpeed(boolean walking) {
+        this.walkingSpeed = walking;
+    }
+
+    public boolean isWalkingSpeed() {
+        return walkingSpeed;
+    }
+
+    /** True si ya llego al menos un fix real desde el arranque. */
+    public boolean hasFix() {
+        return realFixCount > 0;
+    }
+
+    /** True si el jugador forzo GPS Real junto al agua (su eleccion manda). */
+    public boolean isUserForcedGpsOverWater() {
+        return userForcedGpsOverWater;
     }
 }
 

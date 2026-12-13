@@ -34,6 +34,14 @@ public final class SafeModeGuard {
     public static final double SAFE_RADIUS_M = 15.0;
     /** Reanudar exige alejarse más que esto (m): histéresis anti-parpadeo. */
     public static final double RESUME_RADIUS_M = 25.0;
+    /** Sobre la calzada (m al eje): pausa sea cual sea el rumbo. */
+    public static final double ON_ROADWAY_M = 5.0;
+    /** Proyección de la marcha para detectar intención de cruce (m). */
+    public static final double CROSSING_PROJECTION_M = 20.0;
+    /** Un fix con peor precisión que esto (m) no puede iniciar una pausa. */
+    public static final double MAX_PAUSE_ACCURACY_M = 20.0;
+    /** Sin fix fresco en este tiempo, la pausa se libera sola (ms). */
+    public static final long STALE_RELEASE_MS = 15000L;
 
     /** Qué cambió al evaluar un fix nuevo. */
     public enum Transition {
@@ -47,31 +55,94 @@ public final class SafeModeGuard {
 
     private boolean paused = false;
 
-    /** ¿El sprite está pausado por Modo Seguro ahora mismo? */
+    /** ¿La ruta está en pausa por Modo Seguro ahora mismo? (el avatar no se congela) */
     public boolean isPaused() {
         return paused;
     }
 
     /**
-     * Evalúa un fix: pausa si cae a {@code <= SAFE_RADIUS_M} de una vía
-     * mayor; reanuda solo al alejarse a {@code > RESUME_RADIUS_M}
-     * (histéresis: entre ambos radios el estado no cambia). Sin
-     * elementos o sin vías mayores, la distancia es infinita y manda la
-     * reanudación si estaba pausado.
+     * Evalúa un fix (compatibilidad): sin rumbo ni precisión conocidos
+     * manda la proximidad clásica (pausa a {@code <= SAFE_RADIUS_M},
+     * reanuda a {@code > RESUME_RADIUS_M}).
      *
      * @return la transición de esta evaluación (para avisar una sola vez)
      */
     public Transition update(double lat, double lon, List<OsmElement> elements) {
-        double d = nearestMajorDistanceM(lat, lon, elements);
-        if (!paused && d <= SAFE_RADIUS_M) {
-            paused = true;
-            return Transition.PAUSED;
+        long now = System.currentTimeMillis();
+        return update(lat, lon, Double.NaN, Double.NaN, now, now, elements);
+    }
+
+    /**
+     * Evalúa un fix con rumbo, precisión y frescura (encargo calle
+     * 12 dic). La pausa protege la RUTA, no congela al avatar:
+     * <ul>
+     *   <li>Pausa solo con intención de cruce: la marcha proyectada
+     *       {@link #CROSSING_PROJECTION_M} cruza una vía mayor, o el
+     *       fix está sobre la calzada ({@code <= ON_ROADWAY_M} del
+     *       eje). Caminar en paralelo por la banqueta nunca pausa.</li>
+     *   <li>Sin rumbo conocido se cae a la proximidad clásica.</li>
+     *   <li>Un fix con precisión peor que {@link #MAX_PAUSE_ACCURACY_M}
+     *       no puede iniciar una pausa; un fix viejo
+     *       ({@code > STALE_RELEASE_MS}) la libera: nunca latcheada.</li>
+     *   <li>Reanuda al alejarse ({@code > RESUME_RADIUS_M}) sin
+     *       proyección de cruce.</li>
+     * </ul>
+     */
+    public Transition update(double lat, double lon, double headingDeg,
+            double accuracyM, long fixTimeMs, long nowMs,
+            List<OsmElement> elements) {
+        List<double[]> segs = collectMajorSegments(elements);
+        double d = nearestSegmentDistanceM(lat, lon, segs);
+        boolean stale = fixTimeMs > 0 && nowMs - fixTimeMs > STALE_RELEASE_MS;
+        if (paused && stale) {
+            paused = false;
+            return Transition.RESUMED;
         }
-        if (paused && d > RESUME_RADIUS_M) {
+        boolean crossing = crossingAhead(lat, lon, headingDeg, segs);
+        if (!paused) {
+            if (stale) return Transition.NONE;
+            if (!Double.isNaN(accuracyM) && accuracyM > MAX_PAUSE_ACCURACY_M) {
+                return Transition.NONE;
+            }
+            boolean danger = d <= ON_ROADWAY_M || crossing
+                    || (Double.isNaN(headingDeg) && d <= SAFE_RADIUS_M);
+            if (danger) {
+                paused = true;
+                return Transition.PAUSED;
+            }
+            return Transition.NONE;
+        }
+        if (d > RESUME_RADIUS_M && !crossing) {
             paused = false;
             return Transition.RESUMED;
         }
         return Transition.NONE;
+    }
+
+    /** Limpia la pausa sin evaluar (Sofá, ruta cancelada, cambio de mapa). */
+    public Transition clearPause() {
+        if (!paused) return Transition.NONE;
+        paused = false;
+        return Transition.RESUMED;
+    }
+
+    /**
+     * ¿La marcha proyectada desde el fix cruza una vía mayor? Sin
+     * rumbo (NaN) no hay proyección: false.
+     */
+    static boolean crossingAhead(double lat, double lon, double headingDeg,
+            List<double[]> majorSegments) {
+        if (Double.isNaN(headingDeg) || majorSegments == null
+                || majorSegments.isEmpty()) {
+            return false;
+        }
+        double rad = Math.toRadians(headingDeg);
+        double dLat = CROSSING_PROJECTION_M * Math.cos(rad) / 111320.0;
+        double cosLat = Math.cos(Math.toRadians(lat));
+        double dLon = cosLat == 0.0 ? 0.0
+                : CROSSING_PROJECTION_M * Math.sin(rad) / (111320.0 * cosLat);
+        return segmentCrossesAny(lat, lon, lat + dLat, lon + dLon,
+                majorSegments);
     }
 
     // ------------------------------------------------------------------
