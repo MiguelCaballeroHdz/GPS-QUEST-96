@@ -72,7 +72,8 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/tools/host-test/java/test/hosttest/SpriteExtractorHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/AvatarSpritesHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/AudioStatsHostTest.java" \
-    "$ROOT/tools/host-test/java/test/hosttest/ControlModeHostTest.java"
+    "$ROOT/tools/host-test/java/test/hosttest/ControlModeHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/OsmAccumulatorHostTest.java"
 
 CP="$OUT:$JSON_JAR"
 $JAVA -cp "$CP" hosttest.PuebloHostTest
@@ -97,6 +98,7 @@ $JAVA -cp "$CP" hosttest.SpriteExtractorHostTest
 $JAVA -cp "$CP" hosttest.AvatarSpritesHostTest
 $JAVA -cp "$CP" hosttest.AudioStatsHostTest
 $JAVA -cp "$CP" hosttest.ControlModeHostTest
+$JAVA -cp "$CP" hosttest.OsmAccumulatorHostTest
 
 rm -rf "$OUT"
 echo "HOST TESTS JAVA OK"
