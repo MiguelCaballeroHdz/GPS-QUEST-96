@@ -84,6 +84,19 @@ public class GameEngine {
     // pasos que llegan antes del siguiente frame colapsan en un intento.
     private volatile boolean pendingWildEncounter = false;
 
+    // Encargo calle 12 dic, ítem 5: save state. Las peticiones del menú
+    // (hilo UI) se encolan y se consumen en update() tras stepFrame,
+    // en frontera de frame y en el hilo de emulación: capturar a mitad
+    // de instrucción dejaría la máquina a medias. El guardado periódico
+    // (~30 s) + al pausar hace que reabrir la app reanude sin intro.
+    private volatile boolean pendingSaveState = false;
+    private volatile boolean pendingLoadState = false;
+    private volatile boolean pendingRestartGame = false;
+    private volatile boolean saveStateDone = false;
+    private int framesSinceAutoSave = 0;
+    private static final int AUTO_SAVE_FRAMES = 1800; // ~30 s a 60 fps
+    private QuickStateStore quickStateStore;
+
     // Spec 019, slice 1: camino activo (Pathfinder + PathFollower). Lo
     // escribe el hilo principal (setPathDestination/clearPath) y lo consume
     // el hilo del sensor (onRealStep): el candado evita que un cambio de
@@ -285,10 +298,17 @@ public class GameEngine {
             saveManager.setRomPath(null);
             romPath = null;
         }
+        quickStateStore = new QuickStateStore(context.getFilesDir());
         if (romPath != null) {
             EmulatorBridge.RomInfo romInfo = emulatorBridge.loadRom(romPath);
             if (romInfo != null) {
+                currentRomInfo = romInfo;
                 Log.i(TAG, "ROM cargada: " + romInfo.title);
+                // Reanudación automática (ítem 5): si hay save state de
+                // esta ROM se aplica antes de arrancar la bomba de
+                // frames, así abrir el juego no pasa por la intro. Si el
+                // estado no valida, arranque normal desde SRAM.
+                resumeFromQuickState();
             } else {
                 Log.w(TAG, "Carga ROM fallida, pref limpiado (reimportar): " + romPath);
                 saveManager.setRomPath(null);
@@ -432,6 +452,25 @@ public class GameEngine {
      * sistema en pausa no pierda el progreso dentro del juego.
      */
     public void pause() {
+        // Capturar el save state en el hilo de emulación antes de
+        // pausar (espera acotada: si la bomba ya paró, el guardado
+        // periódico de ~30 s cubre la reanudación).
+        if (isRunning && currentRomInfo != null) {
+            saveStateDone = false;
+            pendingSaveState = true;
+            long deadline = System.currentTimeMillis() + 500;
+            while (!saveStateDone && System.currentTimeMillis() < deadline) {
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            if (!saveStateDone) {
+                Log.w(TAG, "Save state de pausa no confirmado en 500 ms");
+            }
+        }
         isPaused = true;
         if (emulatorBridge != null) {
             emulatorBridge.flushSram();
@@ -465,13 +504,25 @@ public class GameEngine {
      * Actualiza el estado del juego (llamado cada frame).
      */
     public void update() {
-        if (!isRunning || isPaused) return;
+        if (!isRunning) return;
+        // Peticiones de save state: se atienden también en pausa para
+        // que la captura de pause() no quede esperando a un frame que
+        // no va a correr; la máquina está quieta, la frontera es segura.
+        consumePendingStateRequests();
+        if (isPaused) return;
 
         // Ejecutar pipeline de emulaciÃƒÂ³n (CPU -> MMU -> PPU -> Renderer).
         // Un frame completo en un solo JNI (stepFrame): sin el loop Java
         // de ~17.5k llamadas por frame la bomba corrÃƒÂ­a a 4 fps y la
         // textura PPU pulsaba contra el refresco GL (titileo azul).
         emulationPipeline.getCpu().stepFrame();
+
+        // Guardado periódico del save state (~30 s): un kill del sistema
+        // reanuda cerca de donde iba el jugador, sin depender de onPause.
+        if (++framesSinceAutoSave >= AUTO_SAVE_FRAMES) {
+            framesSinceAutoSave = 0;
+            captureQuickState();
+        }
 
         // Spec 016, slice 3: sondear el estado del emulador una vez por frame.
         checkEmulatorState();
@@ -1233,6 +1284,9 @@ public class GameEngine {
         if (romInfo != null) {
             currentRomInfo = romInfo;
             saveManager.setRomPath(romPath);
+            // Reanudar el save state de esta ROM en el próximo frame
+            // (hilo de emulación), igual que en initialize().
+            pendingLoadState = true;
             return true;
         }
         return false;
@@ -1275,6 +1329,85 @@ public class GameEngine {
         } catch (Throwable t) {
             Log.e(TAG, "No se pudo recargar la ROM", t);
             return false;
+        }
+    }
+
+    // ═══ Save state (encargo calle 12 dic, ítem 5) ═══
+
+    /** Pide guardar el estado (menú). Se aplica en el próximo frame. */
+    public void requestSaveState() {
+        pendingSaveState = true;
+    }
+
+    /** Pide cargar el estado guardado (menú). Próximo frame. */
+    public void requestLoadState() {
+        pendingLoadState = true;
+    }
+
+    /**
+     * Pide reiniciar el juego desde cero: borra el save state y recarga
+     * la ROM (el .sav de batería no se toca). Sin borrar el estado, la
+     * reanudación automática lo resucitaría en la siguiente apertura.
+     */
+    public void requestRestartGame() {
+        pendingRestartGame = true;
+    }
+
+    public boolean hasQuickState() {
+        return quickStateStore != null && currentRomInfo != null
+                && quickStateStore.has(currentRomInfo.gameCode);
+    }
+
+    private void consumePendingStateRequests() {
+        if (pendingRestartGame) {
+            pendingRestartGame = false;
+            if (quickStateStore != null && currentRomInfo != null) {
+                quickStateStore.delete(currentRomInfo.gameCode);
+            }
+            reloadRom(true);
+            Log.i(TAG, "Juego reiniciado (save state borrado)");
+            return;
+        }
+        if (pendingSaveState) {
+            pendingSaveState = false;
+            captureQuickState();
+            saveStateDone = true;
+        }
+        if (pendingLoadState) {
+            pendingLoadState = false;
+            resumeFromQuickState();
+        }
+    }
+
+    /** Solo hilo de emulación (o initialize, antes de la bomba). */
+    private void captureQuickState() {
+        if (quickStateStore == null || currentRomInfo == null
+                || emulatorBridge == null) {
+            return;
+        }
+        byte[] state = emulatorBridge.saveStateBytes();
+        if (state != null
+                && quickStateStore.write(currentRomInfo.gameCode, state)) {
+            Log.i(TAG, "Save state guardado (" + state.length + " B)");
+        } else {
+            Log.w(TAG, "No se pudo guardar el save state");
+        }
+    }
+
+    /** Solo hilo de emulación (o initialize, antes de la bomba). */
+    private void resumeFromQuickState() {
+        if (quickStateStore == null || currentRomInfo == null
+                || emulatorBridge == null) {
+            return;
+        }
+        byte[] state = quickStateStore.read(currentRomInfo.gameCode);
+        if (state == null) {
+            return;
+        }
+        if (emulatorBridge.loadStateBytes(state)) {
+            Log.i(TAG, "Save state reanudado sin pasar por la intro");
+        } else {
+            Log.w(TAG, "Save state rechazado por el core; arranque normal");
         }
     }
 
