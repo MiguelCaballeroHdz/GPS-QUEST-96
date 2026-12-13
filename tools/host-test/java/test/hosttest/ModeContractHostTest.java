@@ -48,6 +48,7 @@ public class ModeContractHostTest {
     public static void main(String[] args) throws Exception {
         manualShielded();
         autoTransitions();
+        flickerHysteresis();
         restoredChoice();
         checkpointsSurviveReopen();
         System.out.println("MODE CONTRACT HOST TEST OK (" + checks
@@ -79,9 +80,8 @@ public class ModeContractHostTest {
         check("solo el jugador vuelve al mapa, y reentra en auto",
                 Boolean.FALSE.equals(vc.onPlayerToggle())
                         && !vc.isManual() && !vc.shownFull());
-        check("tras volver, el auto manda otra vez (batalla abre)",
-                Boolean.TRUE.equals(vc.onEmulatorState(
-                        ViewModeContract.STATE_BATTLE)));
+        check("tras volver, el auto manda otra vez (batalla sostenida abre)",
+                Boolean.TRUE.equals(feed(vc, ViewModeContract.STATE_BATTLE, 2)));
     }
 
     // ------------------------------------------------------------------
@@ -95,25 +95,102 @@ public class ModeContractHostTest {
                         && !vc.shownFull());
         check("auto: INTRO no cambia la vista",
                 vc.onEmulatorState(ViewModeContract.STATE_INTRO) == null);
-        check("auto: batalla abre el emulador",
-                Boolean.TRUE.equals(vc.onEmulatorState(
-                        ViewModeContract.STATE_BATTLE)) && vc.shownFull());
+        check("auto: un frame BATTLE suelto no abre (histéresis)",
+                vc.onEmulatorState(ViewModeContract.STATE_BATTLE) == null
+                        && !vc.shownFull());
+        check("auto: batalla sostenida abre el emulador",
+                Boolean.TRUE.equals(feed(vc, ViewModeContract.STATE_BATTLE, 1))
+                        && vc.shownFull());
         check("auto: MENU no cambia la vista",
                 vc.onEmulatorState(ViewModeContract.STATE_MENU) == null
                         && vc.shownFull());
         check("auto: PAUSE no cambia la vista",
                 vc.onEmulatorState(ViewModeContract.STATE_PAUSE) == null
                         && vc.shownFull());
-        check("auto: al terminar la batalla (MAP) vuelve al mapa solo",
-                Boolean.FALSE.equals(vc.onEmulatorState(
-                        ViewModeContract.STATE_MAP)) && !vc.shownFull());
+        check("auto: MAP breve no devuelve al mapa (histéresis)",
+                feed(vc, ViewModeContract.STATE_MAP, 24) == null
+                        && vc.shownFull());
+        check("auto: al terminar la batalla (MAP sostenido) vuelve al mapa solo",
+                Boolean.FALSE.equals(feed(vc, ViewModeContract.STATE_MAP, 1))
+                        && !vc.shownFull());
         check("auto: encuentro salvaje abre el emulador",
                 Boolean.TRUE.equals(vc.onWildEncounter()) && vc.shownFull());
-        check("auto: y MAP vuelve al mapa",
-                Boolean.FALSE.equals(vc.onEmulatorState(
-                        ViewModeContract.STATE_MAP)));
+        check("auto: tras el encuentro, BATTLE estable suelta el candado",
+                feed(vc, ViewModeContract.STATE_BATTLE, 2) == null
+                        && vc.shownFull());
+        check("auto: y MAP sostenido vuelve al mapa",
+                Boolean.FALSE.equals(feed(vc, ViewModeContract.STATE_MAP, 25)));
         check("auto: estado desconocido no cambia la vista",
                 vc.onEmulatorState(99) == null && !vc.shownFull());
+    }
+
+    /** Alimenta n frames del mismo estado; devuelve el último cambio. */
+    private static Boolean feed(ViewModeContract vc, int state, int frames) {
+        Boolean change = null;
+        for (int i = 0; i < frames; i++) {
+            Boolean r = vc.onEmulatorState(state);
+            if (r != null) change = r;
+        }
+        return change;
+    }
+
+    // ------------------------------------------------------------------
+    // 2b. Histéresis anti-parpadeo (encargo calle 12 dic, ítem 6)
+    // ------------------------------------------------------------------
+
+    private static void flickerHysteresis() {
+        // Alternancia MAP/BATTLE (animación de entrada): un solo cambio
+        // a juego y ninguno de vuelta hasta completar el conteo MAP.
+        ViewModeContract vc = new ViewModeContract(Mode.MAPA_AUTO, false);
+        int changes = 0;
+        for (int i = 0; i < 10; i++) {
+            if (vc.onEmulatorState(ViewModeContract.STATE_BATTLE) != null) changes++;
+            if (vc.onEmulatorState(ViewModeContract.STATE_MAP) != null) changes++;
+        }
+        check("parpadeo: la alternancia no abre el juego", changes == 0
+                && !vc.shownFull());
+        check("parpadeo: BATTLE sostenido abre una sola vez",
+                Boolean.TRUE.equals(feed(vc, ViewModeContract.STATE_BATTLE, 2))
+                        && vc.shownFull());
+        check("parpadeo: BATTLE repetido no re-anuncia el cambio",
+                feed(vc, ViewModeContract.STATE_BATTLE, 30) == null);
+        check("parpadeo: MAP breve entre batallas no devuelve al mapa",
+                feed(vc, ViewModeContract.STATE_MAP, 10) == null
+                        && vc.shownFull());
+        check("parpadeo: BATTLE tras MAP breve sigue en juego sin cambio",
+                feed(vc, ViewModeContract.STATE_BATTLE, 3) == null
+                        && vc.shownFull());
+        check("parpadeo: MAP sostenido devuelve al mapa una sola vez",
+                Boolean.FALSE.equals(feed(vc, ViewModeContract.STATE_MAP, 25))
+                        && feed(vc, ViewModeContract.STATE_MAP, 25) == null);
+
+        // Encuentro inyectado: MAP de la animación no devuelve al mapa.
+        ViewModeContract enc = new ViewModeContract(Mode.MAPA_AUTO, false);
+        check("encuentro: abre el juego al instante",
+                Boolean.TRUE.equals(enc.onWildEncounter()) && enc.shownFull());
+        check("encuentro: MAP de la animación se ignora (candado)",
+                feed(enc, ViewModeContract.STATE_MAP, 60) == null
+                        && enc.shownFull());
+        check("encuentro: BATTLE estable suelta el candado sin cambio",
+                feed(enc, ViewModeContract.STATE_BATTLE, 2) == null
+                        && enc.shownFull());
+        check("encuentro: al acabar, MAP sostenido vuelve al mapa",
+                Boolean.FALSE.equals(feed(enc, ViewModeContract.STATE_MAP, 25)));
+
+        // Candado con caducidad: si la batalla nunca llega, no atrapa.
+        ViewModeContract stuck = new ViewModeContract(Mode.MAPA_AUTO, false);
+        stuck.onWildEncounter();
+        Boolean released = feed(stuck, ViewModeContract.STATE_MAP, 1900);
+        check("encuentro: el candado caduca y MAP sostenido vuelve al mapa",
+                Boolean.FALSE.equals(released) && !stuck.shownFull());
+
+        // MENU/PAUSE reinician contadores sin cambiar la vista.
+        ViewModeContract menu = new ViewModeContract(Mode.MAPA_AUTO, false);
+        menu.onEmulatorState(ViewModeContract.STATE_BATTLE);
+        menu.onEmulatorState(ViewModeContract.STATE_MENU);
+        check("parpadeo: MENU reinicia el conteo BATTLE",
+                menu.onEmulatorState(ViewModeContract.STATE_BATTLE) == null
+                        && !menu.shownFull());
     }
 
     // ------------------------------------------------------------------
@@ -129,9 +206,8 @@ public class ModeContractHostTest {
         ViewModeContract autoRom = ViewModeContract.restored(false, true);
         check("reabrir en auto con ROM: intro a pantalla completa",
                 !autoRom.isManual() && autoRom.shownFull());
-        check("auto con ROM: el primer MAP vuelve al mapa solo",
-                Boolean.FALSE.equals(autoRom.onEmulatorState(
-                        ViewModeContract.STATE_MAP)));
+        check("auto con ROM: MAP sostenido vuelve al mapa solo",
+                Boolean.FALSE.equals(feed(autoRom, ViewModeContract.STATE_MAP, 25)));
         ViewModeContract autoNoRom = ViewModeContract.restored(false, false);
         check("reabrir en auto sin ROM: mapa",
                 !autoNoRom.isManual() && !autoNoRom.shownFull());

@@ -259,6 +259,13 @@ public class MainActivity extends Activity implements SensorEventListener {
             new android.view.Choreographer.FrameCallback() {
                 @Override
                 public void doFrame(long frameTimeNanos) {
+                    // Ítem 6: alimentar el contrato de vista por frame
+                    // (la histéresis cuenta frames consecutivos; el
+                    // evento de cambio solo ya no manda la vista).
+                    if (gameEngine != null) {
+                        showView(viewContract().onEmulatorState(
+                                gameEngine.getCurrentEmulatorState().ordinal()));
+                    }
                     if (glSurfaceView != null) glSurfaceView.requestRender();
                     android.view.Choreographer.getInstance()
                             .postFrameCallback(this);
@@ -3606,10 +3613,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             // no cambia la vista. Ya llega en el hilo principal.
             if (newState == null) return;
             Log.i("GameEngine", "016 estado emulador: " + newState);
-            // Spec 019, slice 4 (M10): en modo emulador manual blindado
-            // el contrato devuelve null y la vista no cambia; en auto,
-            // BATTLE abre el emulador y MAP vuelve al mapa solo.
-            showView(viewContract().onEmulatorState(newState.ordinal()));
+            // La vista la decide la histéresis por frame en
+            // vsyncCallback (ítem 6); aquí solo queda el log.
         }
 
         @Override
@@ -3892,6 +3897,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void setPpuFullscreen(boolean full) {
             ppuFullscreen = full;
         }
+
+        // Fundido mapa↔juego (ítem 6): ~200 ms de alfa en vez del
+        // corte duro. Solo lo toca el hilo GL (onDrawFrame).
+        private float ppuFadeAlpha = 0f;
+        private long lastDrawNanos = 0;
+        private boolean ppuTextureReady = false;
 
         /**
          * ROM (re)cargada: el initialize nativo restaura su patrÃ³n de prueba
@@ -4586,12 +4597,28 @@ public class MainActivity extends Activity implements SensorEventListener {
             try {
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
                 boolean ppuValid = uploadPpuTexture();
+                if (ppuValid) ppuTextureReady = true;
+                // Ítem 6: si un frame no sube, se conserva la última
+                // textura válida en vez de caer al mapa de golpe.
+                boolean ppuDrawable = ppuValid || ppuTextureReady;
                 uploadAtlasTexture();
+                // Fundido: el alfa persigue el objetivo en ~200 ms.
+                long nowNanos = System.nanoTime();
+                float dtMs = lastDrawNanos == 0 ? 16f
+                        : (nowNanos - lastDrawNanos) / 1000000f;
+                lastDrawNanos = nowNanos;
+                float target = ppuFullscreen ? 1f : 0f;
+                float step = dtMs / 200f;
+                if (ppuFadeAlpha < target) {
+                    ppuFadeAlpha = Math.min(target, ppuFadeAlpha + step);
+                } else if (ppuFadeAlpha > target) {
+                    ppuFadeAlpha = Math.max(target, ppuFadeAlpha - step);
+                }
                 // Avatar propio (spec 017 slice 1): el cuadro se elige aqui
                 // para que la subida del sprite lo recoja en este mismo frame.
-                if (!ppuFullscreen) updateAvatarSprite();
+                if (ppuFadeAlpha < 1f) updateAvatarSprite();
                 uploadSpriteTexture();
-                if (ppuFullscreen && ppuValid) {
+                if (ppuFadeAlpha >= 1f && ppuDrawable) {
                     // Modo Juego: la ROM manda (intro 100% intacta y opaca).
                     drawPpuFullscreen(1.0f);
                 } else {
@@ -4618,6 +4645,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                         }
                         // Avatar propio de Miguel; punto blanco si aun no hay.
                         if (!drawSprite()) drawMarker();
+                    }
+                    // Transición: el juego se funde sobre el mapa.
+                    if (ppuFadeAlpha > 0f && ppuDrawable) {
+                        drawPpuFullscreen(ppuFadeAlpha);
                     }
                 }
             } catch (Throwable t) {
