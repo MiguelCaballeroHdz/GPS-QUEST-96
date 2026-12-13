@@ -131,6 +131,16 @@ public class OsmDataFetcher {
     private final File osmDir;
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private volatile OsmCallback callback;
+    // Coalescencia (encargo calle 12 dic): un solo pedido en vuelo y,
+    // si llega otro centro, se conserva solo el más reciente pendiente;
+    // los centros ya pasados no se descargan en serie tras un fallo.
+    private final Object queueLock = new Object();
+    private Runnable pendingRequest = null;
+    private boolean workerRunning = false;
+    // Cortocircuito de red: tras un fallo total no se reintenta la
+    // descarga por 60 s (se sirve caché y se dice en el estado).
+    private volatile long lastDownloadFailureMs = 0;
+    private static final long NETWORK_CIRCUIT_MS = 60000;
     /** Ultimo diagnostico de red para el overlay Red: (legible sin logcat). */
     private volatile String lastError = null;
 
@@ -160,7 +170,7 @@ public class OsmDataFetcher {
         final String legacy = legacyAreaKey(lat, lon, radiusM);
         final String query = buildAreaQuery(lat, lon, radiusM);
         request(key, legacy, query, lat, lon,
-                new double[][] {{lat, lon}}, radiusM);
+                new double[][] {{lat, lon}}, radiusM, null);
     }
 
     /**
@@ -186,55 +196,125 @@ public class OsmDataFetcher {
         final String legacy = legacyCorridorKey(lat, lon, radiusM, spanM);
         final double[][] points = corridorPoints(lat, lon, spanM);
         final String query = buildCorridorQuery(lat, lon, radiusM, spanM);
-        request(key, legacy, query, lat, lon, points, radiusM);
+        request(key, legacy, query, lat, lon, points, radiusM,
+                neighborCorridorKeys(lat, lon, radiusM, spanM));
     }
 
     private void request(final String cacheKey, final String legacyKey,
             final String query, final double lat, final double lon,
-            final double[][] clipCenters, final double clipRadiusM) {
-        pool.execute(new Runnable() {
+            final double[][] clipCenters, final double clipRadiusM,
+            final String[] neighborKeys) {
+        Runnable task = new Runnable() {
             @Override
             public void run() {
                 try {
                     String json = loadFromDisk(cacheKey);
                     if (json == null && legacyKey != null) {
-                        // Migración 2026-11-08: la clave vieja redondeaba a ~111 m.
-                        // Se reutiliza el JSON y se reescribe con la clave exacta.
                         json = loadFromDisk(legacyKey);
                         if (json != null) saveToDisk(cacheKey, json);
                     }
-                    if (json == null) {
-                        json = download(query);
-                        if (json != null) saveToDisk(cacheKey, json);
-                    }
-                    if (json == null) {
-                        // Encargo calle 12 dic: con la red caida se sirve
-                        // la cache CADUCADA como respaldo (mapa viejo
-                        // antes que mapa beige); la caducada ya no se
-                        // borra al leerla.
-                        json = loadStaleFromDisk(cacheKey);
-                        if (json == null && legacyKey != null) {
-                            json = loadStaleFromDisk(legacyKey);
-                        }
-                        if (json != null) {
-                            Log.i(TAG, "Cache OSM caducada servida como respaldo (red caida)");
-                        }
-                    }
-                    if (json == null) {
-                        String diag = lastError;
-                        fireError(diag != null ? diag : "sin datos OSM");
+                    if (json != null) {
+                        serve(json, lat, lon, clipCenters, clipRadiusM);
                         return;
                     }
-                    List<OsmElement> elements = parse(json, clipCenters,
-                            clipRadiusM + CLIP_MARGIN_M);
-                    OsmCallback cb = callback;
-                    if (cb != null) cb.onData(elements, lat, lon);
+                    // Stale-while-revalidate (encargo calle 12 dic): la
+                    // caché caducada o la de una celda vecina se sirve
+                    // AL INSTANTE (mapa viejo antes que beige) y la red
+                    // refresca detrás; si la red falla, lo servido se
+                    // queda. El parseo recorta al centro pedido, así
+                    // que el JSON vecino es seguro de servir.
+                    String stale = loadStaleFromDisk(cacheKey);
+                    if (stale == null && legacyKey != null) {
+                        stale = loadStaleFromDisk(legacyKey);
+                    }
+                    if (stale == null && neighborKeys != null) {
+                        for (String nk : neighborKeys) {
+                            stale = loadFromDisk(nk);
+                            if (stale == null) stale = loadStaleFromDisk(nk);
+                            if (stale != null) break;
+                        }
+                    }
+                    boolean servedStale = false;
+                    if (stale != null) {
+                        Log.i(TAG, "Cache OSM servida al instante (refresco en fondo)");
+                        serve(stale, lat, lon, clipCenters, clipRadiusM);
+                        servedStale = true;
+                    }
+                    if (System.currentTimeMillis() - lastDownloadFailureMs
+                            < NETWORK_CIRCUIT_MS) {
+                        if (!servedStale) {
+                            String diag = lastError;
+                            fireError(diag != null ? diag : "sin datos OSM");
+                        }
+                        return;
+                    }
+                    json = download(query);
+                    if (json != null) {
+                        saveToDisk(cacheKey, json);
+                        serve(json, lat, lon, clipCenters, clipRadiusM);
+                        return;
+                    }
+                    lastDownloadFailureMs = System.currentTimeMillis();
+                    if (!servedStale) {
+                        String diag = lastError;
+                        fireError(diag != null ? diag : "sin datos OSM");
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG, "requestArea fallido", t);
                     fireError(t.getMessage());
                 }
             }
-        });
+        };
+        synchronized (queueLock) {
+            pendingRequest = task;
+            if (!workerRunning) {
+                workerRunning = true;
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        while (true) {
+                            Runnable next;
+                            synchronized (queueLock) {
+                                next = pendingRequest;
+                                pendingRequest = null;
+                                if (next == null) {
+                                    workerRunning = false;
+                                    return;
+                                }
+                            }
+                            next.run();
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    private void serve(String json, double lat, double lon,
+            double[][] clipCenters, double clipRadiusM) {
+        List<OsmElement> elements = parse(json, clipCenters,
+                clipRadiusM + CLIP_MARGIN_M);
+        OsmCallback cb = callback;
+        if (cb != null) cb.onData(elements, lat, lon);
+    }
+
+    /**
+     * Claves de las 8 celdas vecinas de la rejilla de 3 decimales: sin
+     * red, un corredor cacheado a ~111 m con otra clave deja de ser
+     * invisible (el parseo recorta al centro pedido).
+     */
+    static String[] neighborCorridorKeys(double lat, double lon,
+            double radiusM, double spanM) {
+        String[] keys = new String[8];
+        int i = 0;
+        for (int dLat = -1; dLat <= 1; dLat++) {
+            for (int dLon = -1; dLon <= 1; dLon++) {
+                if (dLat == 0 && dLon == 0) continue;
+                keys[i++] = corridorCacheKey(lat + dLat * 0.001,
+                        lon + dLon * 0.001, radiusM, spanM);
+            }
+        }
+        return keys;
     }
 
     private void fireError(String message) {
@@ -329,9 +409,19 @@ public class OsmDataFetcher {
         if (!isOverpassJson(json)) return;
         File f = cacheFile(key);
         if (f == null) return;
-        try (OutputStream out = new FileOutputStream(f)) {
-            out.write(json.getBytes(StandardCharsets.UTF_8));
-            out.flush();
+        // Escritura atómica (temporal + rename): un kill a mitad no
+        // deja JSON truncado que pase el filtro y parsee a vacío.
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        try {
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            if (!tmp.renameTo(f)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                Log.w(TAG, "No se pudo cachear OSM (rename)");
+            }
         } catch (Exception e) {
             Log.w(TAG, "No se pudo cachear OSM", e);
         }

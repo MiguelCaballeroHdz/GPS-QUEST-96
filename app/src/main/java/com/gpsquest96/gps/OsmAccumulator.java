@@ -3,10 +3,8 @@ package com.gpsquest96.gps;
 import com.gpsquest96.gps.OsmDataFetcher.OsmElement;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * Une respuestas OSM de celdas contiguas sin duplicar elementos (spec 004 slice 2).
@@ -52,17 +50,19 @@ public final class OsmAccumulator {
     public static List<OsmElement> merge(List<OsmElement> base,
             List<OsmElement> incoming, int max,
             double centerLat, double centerLon, double keepRadiusM) {
-        Set<String> keys = new LinkedHashSet<String>();
+        java.util.Map<String, Integer> indexByKey =
+                new java.util.LinkedHashMap<String, Integer>();
         List<OsmElement> out = new ArrayList<OsmElement>();
-        addAll(out, keys, base, centerLat, centerLon, keepRadiusM);
-        addAll(out, keys, incoming, centerLat, centerLon, keepRadiusM);
+        addAll(out, indexByKey, base, centerLat, centerLon, keepRadiusM);
+        addAll(out, indexByKey, incoming, centerLat, centerLon, keepRadiusM);
         if (max > 0 && out.size() > max) {
             return new ArrayList<OsmElement>(out.subList(out.size() - max, out.size()));
         }
         return out;
     }
 
-    private static void addAll(List<OsmElement> out, Set<String> keys,
+    private static void addAll(List<OsmElement> out,
+            java.util.Map<String, Integer> indexByKey,
             List<OsmElement> source,
             double centerLat, double centerLon, double keepRadiusM) {
         if (source == null) return;
@@ -70,8 +70,24 @@ public final class OsmAccumulator {
             if (el == null) continue;
             if (!within(el, centerLat, centerLon, keepRadiusM)) continue;
             String key = keyOf(el);
-            if (keys.add(key)) out.add(el);
+            Integer idx = indexByKey.get(key);
+            if (idx == null) {
+                indexByKey.put(key, out.size());
+                out.add(el);
+            } else if (pointCount(el) > pointCount(out.get(idx))) {
+                // Costura de corredores (encargo calle 12 dic): el
+                // parseo recorta cada vía a su corredor; ante la misma
+                // identidad se conserva la geometría MÁS LARGA, no la
+                // primera que llegó, para que una calle recortada
+                // corta se complete con la versión del corredor vecino.
+                out.set(idx, el);
+            }
         }
+    }
+
+    private static int pointCount(OsmElement el) {
+        if (el.lats == null || el.lons == null) return 0;
+        return Math.min(el.lats.length, el.lons.length);
     }
 
     /** ¿Algún punto del elemento cae dentro del radio de conservación? */

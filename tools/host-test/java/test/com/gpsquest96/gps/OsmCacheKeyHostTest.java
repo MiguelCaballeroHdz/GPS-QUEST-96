@@ -41,6 +41,7 @@ public class OsmCacheKeyHostTest {
         legacyKeyStillAvailable();
         System.out.println("OSM CACHE KEY HOST TEST OK (" + checks + " comprobaciones)");
         staleExpiry();
+        neighborKeys();
     }
 
     /** Caminar unos metros dentro de la celda debe reutilizar el mismo fichero. */
@@ -127,6 +128,27 @@ public class OsmCacheKeyHostTest {
         check("justo en el TTL no caduca", !OsmDataFetcher.isExpired(now - ttl, now));
         check("pasado el TTL caduca (respaldo, no borrado)",
                 OsmDataFetcher.isExpired(now - ttl - 1, now));
+    }
+
+    /** Encargo calle 12 dic: las 8 celdas vecinas, sin la propia. */
+    private static void neighborKeys() {
+        String[] neighbors = OsmDataFetcher.neighborCorridorKeys(
+                LAT, LON, RADIUS, SPAN);
+        check("ocho vecinas", neighbors.length == 8);
+        String own = OsmDataFetcher.corridorCacheKey(LAT, LON, RADIUS, SPAN);
+        boolean ownIncluded = false;
+        boolean northIncluded = false;
+        String north = OsmDataFetcher.corridorCacheKey(
+                LAT + 0.001, LON, RADIUS, SPAN);
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (String k : neighbors) {
+            if (k.equals(own)) ownIncluded = true;
+            if (k.equals(north)) northIncluded = true;
+            seen.add(k);
+        }
+        check("la propia no es vecina", !ownIncluded);
+        check("incluye la celda norte", northIncluded);
+        check("sin vecinas repetidas", seen.size() == 8);
     }
 
     private static void check(String name, boolean ok) {
