@@ -16,18 +16,20 @@ siempre (decisión 2026-11-10).
 - Copia de Miguel en su PC: `C:\Dev\gps-quest-96`
 - Cadena consolidada en la rama `004-slice-5`. No tocar `main` directo.
 
-## Estado actual (2026-12-13)
+## Estado actual (2026-12-14)
 
 - **Encargo de calle 12 dic ejecutado** (nota de revisión del PR #18,
   aún abierto sin fusionar al 2026-12-13; es solo mapa y no bloquea):
-  ítem 1 en el PR #19 (controles automáticos, base slice 3; al fusionar
-  #17 puede pedir rebase en MainActivity); ítems 2–6 en la pila
-  `encargo/2-modo-forzable` → `encargo/3-pasos-clima` →
-  `encargo/4-cache-mapa` → `encargo/5-menu-savestate` →
-  `encargo/6-transicion-encuentro`, apilada sobre
-  `019-slice-4-modo-blindado`. Orden de fusión: #14 → #15 → #16 → #17
-  → #19 (con su rebase) → encargo 2 → 3 → 4 → 5 → 6. El PR #18 puede
-  fusionarse en cualquier momento.
+  ítem 1 en el PR #19 (controles automáticos, base slice 3); ítems 2–6
+  en la pila apilada #20 → #25 → #26 → #27 → #28 sobre
+  `019-slice-4-modo-blindado`. Auditoría 2026-12-14: el #19 NO estaba
+  en la ascendencia de la cabeza (#28); la integración del slice 5
+  sobre #28 (rama de esta sesión) lo mete con el conflicto de
+  MainActivity resuelto conservando histéresis ítem 6 + manual
+  blindado. Orden de fusión corregido: #14 → #15 → #16 → #17 → #20 →
+  #25 → #26 → #27 → #28 → integración slice 5. El PR #19 queda
+  superseded (no fusionarlo aparte); el #18 puede fusionarse cuando
+  Miguel quiera.
 - El ítem 4 hace aterrizar en la pila los commits de
   `perf/osm-cache-100m` y de `fix/osm-overpass-body` (cherry-picks
   limpios): la rama de gate `gate/019-slice-4` queda superada por la
@@ -67,13 +69,13 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: el encargo de calle 12 dic cerró el 2026-12-13.)
+(Sin candado: integración slice 5 cerrada el 2026-12-14; espera revisión/fusión de Miguel.)
 
 ## Siguiente paso
 
 1. Miguel fusiona el PR #18 (solo mapa) cuando quiera y revisa la pila
-   del encargo en orden: #14 → #15 → #16 → #17 → #19 (rebase sobre
-   #17 si MainActivity lo pide) → encargo 2 → 3 → 4 → 5 → 6.
+   en orden: #14 → #15 → #16 → #17 → #20 → #25 → #26 → #27 → #28 →
+   integración slice 5 (esta rama). No fusionar el #19 aparte.
 2. Rebuild con opencode en su PC e instalación en el POCO X7 Pro.
 3. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
    más los criterios del encargo (CAMBIAR MODO responde al instante,
@@ -268,6 +270,20 @@ Formato de cada reporte:
   videos, que el mapa aguante con Overpass caído, que la reanudación
   salte la intro en un juego real, ni que el parpadeo desaparezca.
   `assembleDebug` no se corrió de este lado.
+
+### 2026-12-14 — agente principal (Saul)
+- Hecho: auditoría de los 16 PR abiertos + integración del slice 5
+  (PR #19, `ef34398`) sobre la cabeza del encargo (#28 @ `5d2f2ae`).
+  Conflicto en MainActivity/run-java.sh resuelto a mano: controles
+  automáticos + histéresis ítem 6 + manual blindado conviven;
+  `onEmulatorStateChanged` ya no fuerza `applyViewMode`.
+- Verificado (y cómo): host en VM, JDK 17 + g++: Java 1001
+  comprobaciones 0 fallos (ControlsPolicy 13, ModeContract 50);
+  C++ 369 comprobaciones 0 fallos.
+- Pendiente: fusión en el orden corregido (ver Estado), build en PC,
+  re-caminata de gates, volcado 005, borrar `019-slice-3-safemode`.
+- No probado: nada en PC ni POCO; `assembleDebug` sin SDK aquí.
+  Diálogo NPC sigue sin estado propio: no dispara controles.
 
 ## Notas de revisión
 
