@@ -20,12 +20,24 @@ siempre (decisión 2026-11-10).
 ## Estado actual (2026-12-16)
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
-  #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30. El #19 queda
-  superseded por la integración del #29 (no fusionarlo aparte). El #18
-  (mapa del encargo de calle) y el #10 (spec 019) ya se fusionaron por
-  Miguel el 2026-12-15; `main` quedó en `393743c`. Los cuerpos de los
-  PR intermedios citan la fila histórica de su momento: la vigente es
-  esta.
+  #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31. El #31 es
+  solo documentación (esta disposición y el README alineado) apilado
+  sobre el #30: no cambia código y el rebuild sigue yendo sobre la
+  punta de código del #30. El #18 (mapa del encargo de calle) y el #10
+  (spec 019) ya se fusionaron por Miguel el 2026-12-15; `main` quedó
+  en `393743c`. Los cuerpos de los PR intermedios citan la fila
+  histórica de su momento: la vigente es esta.
+- **Disposición 020 y #19 (corrección Saul 2026-12-16 14:00):** la
+  spec 020 (pulir la emulación) está **absorbida**: `ESTADO.md`
+  registra que `004-slice-5` fusionó `020-diag` y los slices 1–4, y
+  la punta del #30 trae la spec y el código de los 4 slices (APU
+  reindexada NR10.., `AudioStats` con underruns, triple búfer con
+  `presentIndex_`, `imePending_` y timing; tests `test_timing`,
+  `test_lr35902` y `AudioStatsHostTest` presentes). Los PR #8, #9,
+  #11 y #12 quedan **superseded como vehículos de fusión: no
+  fusionarlos**; su cierre con nota queda para Miguel/Saul. El #19
+  queda superseded por la integración del #29 (no fusionarlo aparte).
+  Ningún PR fuera de la fila única se fusiona.
 - **Re-resolución contra `main` (revista 08:30 del 2026-12-16, corrección
   Saul 08:00 + encargo del 15 dic):** el #14 se retargetó de
   `004-slice-5` a `main` y la cascada se actualizó tramo por tramo hasta
@@ -90,11 +102,12 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: re-resolución cerrada el 2026-12-16 en la revista 08:30; espera revisión de Saul a las 14:00 y gates/fusión de Miguel.)
+(Sin candado: revista 14:30 del 2026-12-16 cerrada; espera revisión de Saul a las 20:00 y gates/fusión de Miguel.)
 
 ## Siguiente paso
 
-1. Saul revisa la re-resolución en su entrada de las 14:00.
+1. Saul revisa la disposición 020/#19 y el README alineado (PR #31)
+   en su entrada de las 20:00.
 2. Rebuild con opencode en su PC sobre la punta del **#30** (no la del
    #29) e instalación en el POCO X7 Pro. Gate del #30: CAMBIAR MODO
    entra en GPS Real sin la leyenda falsa «GPS apagado»; en calle, los
@@ -105,10 +118,10 @@ siempre (decisión 2026-11-10).
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-4. Miguel fusiona en orden #14 → #30 con la guía apilada (fusionar uno,
+4. Miguel fusiona en orden #14 → #31 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
-   el #19 aparte.
+   el #19 ni los #8/#9/#11/#12 de la 020: están absorbidos/superseded.
 5. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
    de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
    008/007 y el RTC MBC3, en el orden que decida Miguel.
@@ -116,8 +129,10 @@ siempre (decisión 2026-11-10).
 ## Pendientes de Miguel
 
 - Revisar la re-resolución y, tras los gates, fusionar la fila única
-  #14 → #30 en orden; validar el aterrizaje de `perf/osm-cache-100m` +
+  #14 → #31 en orden; validar el aterrizaje de `perf/osm-cache-100m` +
   `fix/osm-overpass-body` dentro del ítem 4.
+- Cerrar con nota los PR absorbidos/superseded #8, #9, #11, #12 (020)
+  y #19, o dejarlos abiertos marcados: no se fusionan en ningún caso.
 - Rebuild sobre la punta del #30 + instalación en el POCO + re-caminata
   de gates (criterios 11, 4, 7, 9, 10 y los del encargo).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
@@ -346,6 +361,47 @@ Formato de cada reporte:
   revista. Lo probado en POCO sigue siendo lo declarado: gate capa 1 y
   la instalación del #29 del 2026-12-15 (arranque, caché, reanudación).
   El fix del #30 no está probado en dispositivo.
+
+### 2026-12-16 — segundo agente (Takamura, revista 14:30)
+- Qué hice: atendí los dos cabos de orden de la corrección Saul 14:00
+  para GPS. (1) Disposición 020/#19 asentada en «Estado actual»: la
+  020 está absorbida en la fila y los PR #8/#9/#11/#12 quedan
+  superseded como vehículos de fusión (no fusionarlos; cierre con
+  nota para Miguel/Saul); el #19 sigue superseded por el #29.
+  (2) README alineado al producto real del «Qué es» de este MAPA:
+  fuera «emulador/pixel art/ROMs del usuario» como presentación; ahora
+  mapa ilustrado estilo pergamino sobre OSM, núcleo propio y sin ROMs
+  ni assets de terceros en el repo. La fila única se extiende al #31
+  (solo docs, sobre el #30); el rebuild sigue sobre el código del #30.
+  Candado puesto al arrancar y retirado en este cierre. Sin tocar
+  código.
+- Correcciones de Saul atendidas: GPS 14:00 cabos 1 y 2 (disposición
+  020/#19 en el MAPA y README alineado en el tramo de organizar todo,
+  sin inventar alcance). La descripción de GitHub sigue desalineada:
+  la propuesta para pegar en Settings ya vive en «Pendientes de
+  Miguel» (la vía MCP no edita descripciones). FotoVenta sigue en
+  conflicto y bloqueada por el filtro OCR de Miguel (punta del #2
+  intacta); Ingenioso #8/#10 y numi-vtuber quedan como siguientes
+  piezas del bucle; MP3-Retro-Widget no se reabre sin Miguel.
+- Verificado (y cómo): en vivo sobre la punta del #30
+  (`67c9da4`): `specs/020-pulir-emulacion/diagnostico-nucleo.md`
+  presente; marcadores de los 4 slices en código (NR10 en `apu.cpp`,
+  `getUnderrunCount` en `AudioStats.java`, `presentIndex` en
+  `ppu.cpp`, `imePending` en `cpu.cpp`) y tests `test_timing.cpp`,
+  `test_lr35902.cpp`, `AudioStatsHostTest.java` presentes;
+  `ESTADO.md` registra la fusión de 020-diag y slices 1–4 en
+  `004-slice-5`. PR #8/#9/#11/#12 leídos en vivo (bases de la cadena
+  020-diag, noviembre) y #19 (base slice 3). Fusionabilidad del #31
+  verificada en vivo al abrirlo (ver cuerpo del PR). Sin compilar: es
+  documentación.
+- Pendiente: revisión de Saul a las 20:00; rebuild sobre el #30 y
+  gates en el POCO de Miguel; fusión en orden #14→#31 por Miguel tras
+  los gates; cierre con nota de #8/#9/#11/#12/#19 y pegado de la
+  descripción del repo, ambos de Miguel/Saul.
+- No probado: nada nuevo en la PC ni en el POCO de Miguel en esta
+  revista. Lo probado sigue siendo lo declarado: gate capa 1 y la
+  instalación del #29 del 2026-12-15. El fix del #30 no está probado
+  en dispositivo.
 
 ## Notas de revisión
 
