@@ -1,25 +1,30 @@
 # GPS Quest '96
 
-> **Estado (2026-12-16):** cadena re-resuelta contra `main` en la revista
-> 08:30 del bucle Saul↔Takamura (corrección Saul 08:00). Fila de fusión
-> única vigente: **#14 → #15 → #16 → #17 → #20 → #25 → #26 → #27 → #28 →
-> #29 → #30**. El #19 queda superseded (no fusionarlo aparte); el #18 y
-> el #10 ya se fusionaron el 2026-12-15. La punta es el **#30** (fix
-> «GPS apagado»): el rebuild y la prueba en POCO van sobre esa punta, no
-> sobre el #29. Estado completo y siguiente paso: [`MAPA.md`](MAPA.md);
-> registro vivo de sesiones: [`ESTADO.md`](ESTADO.md). Nada de la cadena
-> está probado en la PC/POCO de Miguel salvo lo que el MAPA declara
-> probado (gate capa 1 y la instalación del #29 del 2026-12-15).
+> **Estado (2026-12-16):** fila de fusión única vigente: **#14 → #15 →
+> #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31** (#31 es
+> solo documentación, sobre el #30). La spec 020 está **absorbida** en
+> la fila (sus slices 1–4 se fusionaron en `004-slice-5`, ancestro de
+> la cadena): los PR #8, #9, #11 y #12 no se fusionan. El #19 queda
+> superseded por el #29. El #18 y el #10 ya se fusionaron el
+> 2026-12-15. La punta de código es el **#30** (fix «GPS apagado»): el
+> rebuild y la prueba en POCO van sobre esa punta. Estado completo y
+> siguiente paso: [`MAPA.md`](MAPA.md); registro vivo de sesiones:
+> [`ESTADO.md`](ESTADO.md). Nada de la cadena está probado en la
+> PC/POCO de Miguel salvo lo que el MAPA declara probado (gate capa 1
+> y la instalación del #29 del 2026-12-15).
 
-Emulador retro de 8 bits con geolocalización: los datos de juego que aporta el usuario
-son la única fuente de contenido y el GPS sustituye el overworld por un mapa pixel art
-de la ciudad real.
+Juego Android retro de 8 bits a color en el mundo real: caminas tu ciudad
+real sobre un mapa ilustrado estilo pergamino (datos OSM reales, caché
+offline, atribución OSM visible) y el GPS mueve la aventura. Núcleo de
+emulación propio; el repositorio no incluye ROMs ni assets de terceros.
 
 ## Qué hace
-- **Sin contenido propio:** tiles, diálogos, objetos y encuentros se leen de los datos
-  del usuario en el momento exacto de la aventura.
-- **Mapeo global:** la ciudad real se dibuja opaca en pixel art; POIs, PNJs y objetos se
-  visitan caminando.
+- **Mapa pergamino:** la ciudad real se dibuja como mapa ilustrado estilo
+  pergamino (sin nombres de calles) sobre datos OSM; POIs, PNJs y objetos
+  se visitan caminando y se activan a pantalla completa al llegar.
+- **Contenido de juego:** se lee de los datos que aporta el usuario en su
+  dispositivo en el momento exacto de la aventura; el repositorio no
+  incluye ni distribuye ROMs, saves ni assets de terceros.
 - **Spawn progresivo y gating original:** solo el tramo de historia actual; una zona no
   desbloqueada no interactúa.
 - **Control dual:** GPS real o Modo Sofá con joystick virtual.
@@ -31,7 +36,8 @@ de la ciudad real.
   HDMA). GBA diferido, con spec y core propios.
 - Spec 019 Ruta Maestra aprobada: GPS = avance con pathfinding, Modo Seguro,
   contrato de modo blindado y encargo de calle 12 dic ejecutado en la cadena
-  #14→#30 (ver `MAPA.md`).
+  #14→#30 (ver `MAPA.md`). Spec 020 (pulir la emulación) absorbida: sus
+  slices 1–4 viven en la cadena y la capa 1 cerró con gate en dispositivo.
 - Build: `./gradlew assembleDebug --offline` (sin dependencias nuevas de
   Gradle). Las pruebas host viven en `tools/host-test/`; las pruebas en
   dispositivo las hace Miguel en su POCO y el MAPA separa lo probado de
