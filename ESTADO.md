@@ -175,6 +175,13 @@ Resumen de `memory/archivo/estado_actual-2026-11.md` + `tasks-2026-11.md`. Solo 
 - Limitación honesta sin cambio: el diálogo con NPC no tiene estado propio en el motor, así que no dispara controles todavía.
 - Fila de fusión corregida: #14 → #15 → #16 → #17 → #20 → #25 → #26 → #27 → #28 → esta integración (el PR #19 queda superseded por ella; no fusionarlo aparte). Viejos #8 → #9 → #11 → #12 y #10/#18 (docs) siguen aparte. Pendientes: volcado 005 (criterios 6/8), gates 9/10/11/4/7, gate 009 ruta 29, borrar rama vacía `019-slice-3-safemode`. `map_id` sigue provisional.
 
+**Sesion mie 16 dic 06:00 - leyenda "GPS apagado" con permisos: causa y correccion.**
+- Miguel instalo la punta de la pila (PR #29) en el POCO el 15 dic noche: arranque sin crash, cache OSM reutilizada y guardado/reanudacion sin intro verificados por el, incluido reinicio del POCO. Pendientes de esa prueba: combate en Modo Sofa con controles automaticos, menu unico y caminata en calle con GPS Real.
+- La leyenda "GPS apagado" bajo techo NO era el techo: `LocationService.onCreate()` crea su propio `ControlModeManager` y `startTracking()` pone `gpsEnabled` en ese objeto huerfano; `MainActivity` lo reemplaza por el de `GameEngine`, que nace en `false` y nadie lo actualizaba. CAMBIAR MODO devolvia siempre `BLOCKED_NO_PROVIDER` con permiso y proveedor activos.
+- Correccion en `LocationService.java`: al inyectar el manager real se le empuja el estado actual del proveedor (o se arranca el rastreo si aun no corre); un fix real pone `gpsEnabled=true`; al reemplazar el `GeofenceManager` se re-adjunta el listener de geovalla (antes quedaba pegado al huerfano de `onCreate`).
+- Host verificado en esta VM (JDK 17): Java 1001 comprobaciones, 0 fallos (sin test nuevo: la correccion es cableado Android, no logica pura). `assembleDebug` NO verificable aqui: falta build en PC + prueba en POCO (CAMBIAR MODO entra en GPS Real sin leyenda falsa; en calle, pasos y avatar avanzan).
+- Fila de fusion sin cambio, con esta correccion apilada sobre el PR #29. Re-resolucion de conflictos encargada a Takamura el 15 dic: no fusionar a ciegas. Criterios 6/8 y volcado 005 pendientes; `map_id` sigue provisional.
+
 **Alcance**
 - Solo Motor Retro de 8 bits. GBA (ARM7TDMI) diferido, con spec y carpeta propias.
 - Post-game §8 congelado: no es MVP (`memory/archivo/POSTGAME.md`).
