@@ -211,16 +211,19 @@ public class IllustratedMapRenderer {
                     false, stride, screenBuffer);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0,
                     screenVerts.length / FLOATS_PER_VERTEX);
-            // Escena del mundo (metros → NDC + slide).
-            sceneBuffer.position(0);
-            GLES20.glUniform2f(scaleLoc, scaleX, scaleY);
-            GLES20.glUniform2f(offsetLoc, (float) (-dxM * scaleX), (float) (dyM * scaleY));
-            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT,
-                    false, stride, sceneBuffer);
-            sceneBuffer.position(2);
-            GLES20.glVertexAttribPointer(colorLoc, 4, GLES20.GL_FLOAT,
-                    false, stride, sceneBuffer);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sc.triangles * 3);
+            // Escena del mundo (metros → NDC + slide). Sin triángulos no se
+            // dibuja nada: evita punteros a un buffer vacío.
+            if (sc.triangles > 0) {
+                sceneBuffer.position(0);
+                GLES20.glUniform2f(scaleLoc, scaleX, scaleY);
+                GLES20.glUniform2f(offsetLoc, (float) (-dxM * scaleX), (float) (dyM * scaleY));
+                GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT,
+                        false, stride, sceneBuffer);
+                sceneBuffer.position(2);
+                GLES20.glVertexAttribPointer(colorLoc, 4, GLES20.GL_FLOAT,
+                        false, stride, sceneBuffer);
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sc.triangles * 3);
+            }
             GLES20.glDisableVertexAttribArray(posLoc);
             GLES20.glDisableVertexAttribArray(colorLoc);
             return true;
@@ -234,8 +237,18 @@ public class IllustratedMapRenderer {
     private void uploadScene(IllustratedMap.Scene sc) {
         float[] verts = sc.verts;
         if (verts == null || verts.length == 0) {
-            sceneBuffer = ByteBuffer.allocateDirect(4)
-                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            // Escena vacía (solo pergamino, D5): un triángulo degenerado.
+            // Antes se reservaba 1 float y `draw()` hacía `position(2)` →
+            // IllegalArgumentException (newPosition > limit: 2 > 1) en cada
+            // frame durante el arranque en frío.
+            if (sceneBuffer == null
+                    || sceneBuffer.capacity() < FLOATS_PER_VERTEX * 3) {
+                sceneBuffer = ByteBuffer.allocateDirect(FLOATS_PER_VERTEX * 3 * 4)
+                        .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            }
+            sceneBuffer.clear();
+            sceneBuffer.put(new float[FLOATS_PER_VERTEX * 3]);
+            sceneBuffer.position(0);
             return;
         }
         if (sceneBuffer == null || sceneBuffer.capacity() < verts.length) {

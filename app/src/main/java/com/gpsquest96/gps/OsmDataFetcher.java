@@ -131,6 +131,16 @@ public class OsmDataFetcher {
     private final File osmDir;
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private volatile OsmCallback callback;
+    // Coalescencia (encargo calle 12 dic): un solo pedido en vuelo y,
+    // si llega otro centro, se conserva solo el más reciente pendiente;
+    // los centros ya pasados no se descargan en serie tras un fallo.
+    private final Object queueLock = new Object();
+    private Runnable pendingRequest = null;
+    private boolean workerRunning = false;
+    // Cortocircuito de red: tras un fallo total no se reintenta la
+    // descarga por 60 s (se sirve caché y se dice en el estado).
+    private volatile long lastDownloadFailureMs = 0;
+    private static final long NETWORK_CIRCUIT_MS = 60000;
     /** Ultimo diagnostico de red para el overlay Red: (legible sin logcat). */
     private volatile String lastError = null;
 
@@ -160,7 +170,7 @@ public class OsmDataFetcher {
         final String legacy = legacyAreaKey(lat, lon, radiusM);
         final String query = buildAreaQuery(lat, lon, radiusM);
         request(key, legacy, query, lat, lon,
-                new double[][] {{lat, lon}}, radiusM);
+                new double[][] {{lat, lon}}, radiusM, null);
     }
 
     /**
@@ -172,50 +182,139 @@ public class OsmDataFetcher {
      */
     public void requestCorridor(final double lat, final double lon,
             final double radiusM, final double spanM) {
-        // Clave nueva (corr9_): el corredor ya tiene 9 centros. Las entradas
-        // viejas `corr_` (5 centros) NO se reutilizan como legacy: servirian
-        // datos recortados a 208 m en diagonal hasta 7 dias (TTL de disco).
-        final String key = String.format(Locale.ROOT, "corr9_%.5f_%.5f_%d_%d",
-                lat, lon, (int) radiusM, (int) spanM);
-        final String legacy = null;
+        // Clave nueva (corr9_) cuantizada a ~111 m (3 decimales): caminar dentro
+        // de la misma celda reutiliza el JSON ya descargado en vez de golpear
+        // Overpass. El corredor cubre un radio de 150 m más un span de 120 m,
+        // así que un centro desplazado hasta ~55 m sigue dentro de los datos
+        // cacheados (el peor caso diagonal son ~76 m, aún bajo el radio); al
+        // parsear se recorta de nuevo alrededor del centro pedido.
+        // Las entradas viejas `corr_` (5 centros) NO se reutilizan como legacy:
+        // servirían datos recortados a 208 m en diagonal hasta 7 días (TTL).
+        final String key = corridorCacheKey(lat, lon, radiusM, spanM);
+        // Migración: si existe la clave exacta anterior (5 decimales, ~1 m) del
+        // mismo punto, se reutiliza y se reescribe con la clave de celda.
+        final String legacy = legacyCorridorKey(lat, lon, radiusM, spanM);
         final double[][] points = corridorPoints(lat, lon, spanM);
         final String query = buildCorridorQuery(lat, lon, radiusM, spanM);
-        request(key, legacy, query, lat, lon, points, radiusM);
+        request(key, legacy, query, lat, lon, points, radiusM,
+                neighborCorridorKeys(lat, lon, radiusM, spanM));
     }
 
     private void request(final String cacheKey, final String legacyKey,
             final String query, final double lat, final double lon,
-            final double[][] clipCenters, final double clipRadiusM) {
-        pool.execute(new Runnable() {
+            final double[][] clipCenters, final double clipRadiusM,
+            final String[] neighborKeys) {
+        Runnable task = new Runnable() {
             @Override
             public void run() {
                 try {
                     String json = loadFromDisk(cacheKey);
                     if (json == null && legacyKey != null) {
-                        // Migración 2026-11-08: la clave vieja redondeaba a ~111 m.
-                        // Se reutiliza el JSON y se reescribe con la clave exacta.
                         json = loadFromDisk(legacyKey);
                         if (json != null) saveToDisk(cacheKey, json);
                     }
-                    if (json == null) {
-                        json = download(query);
-                        if (json != null) saveToDisk(cacheKey, json);
-                    }
-                    if (json == null) {
-                        String diag = lastError;
-                        fireError(diag != null ? diag : "sin datos OSM");
+                    if (json != null) {
+                        serve(json, lat, lon, clipCenters, clipRadiusM);
                         return;
                     }
-                    List<OsmElement> elements = parse(json, clipCenters,
-                            clipRadiusM + CLIP_MARGIN_M);
-                    OsmCallback cb = callback;
-                    if (cb != null) cb.onData(elements, lat, lon);
+                    // Stale-while-revalidate (encargo calle 12 dic): la
+                    // caché caducada o la de una celda vecina se sirve
+                    // AL INSTANTE (mapa viejo antes que beige) y la red
+                    // refresca detrás; si la red falla, lo servido se
+                    // queda. El parseo recorta al centro pedido, así
+                    // que el JSON vecino es seguro de servir.
+                    String stale = loadStaleFromDisk(cacheKey);
+                    if (stale == null && legacyKey != null) {
+                        stale = loadStaleFromDisk(legacyKey);
+                    }
+                    if (stale == null && neighborKeys != null) {
+                        for (String nk : neighborKeys) {
+                            stale = loadFromDisk(nk);
+                            if (stale == null) stale = loadStaleFromDisk(nk);
+                            if (stale != null) break;
+                        }
+                    }
+                    boolean servedStale = false;
+                    if (stale != null) {
+                        Log.i(TAG, "Cache OSM servida al instante (refresco en fondo)");
+                        serve(stale, lat, lon, clipCenters, clipRadiusM);
+                        servedStale = true;
+                    }
+                    if (System.currentTimeMillis() - lastDownloadFailureMs
+                            < NETWORK_CIRCUIT_MS) {
+                        if (!servedStale) {
+                            String diag = lastError;
+                            fireError(diag != null ? diag : "sin datos OSM");
+                        }
+                        return;
+                    }
+                    json = download(query);
+                    if (json != null) {
+                        saveToDisk(cacheKey, json);
+                        serve(json, lat, lon, clipCenters, clipRadiusM);
+                        return;
+                    }
+                    lastDownloadFailureMs = System.currentTimeMillis();
+                    if (!servedStale) {
+                        String diag = lastError;
+                        fireError(diag != null ? diag : "sin datos OSM");
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG, "requestArea fallido", t);
                     fireError(t.getMessage());
                 }
             }
-        });
+        };
+        synchronized (queueLock) {
+            pendingRequest = task;
+            if (!workerRunning) {
+                workerRunning = true;
+                pool.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        while (true) {
+                            Runnable next;
+                            synchronized (queueLock) {
+                                next = pendingRequest;
+                                pendingRequest = null;
+                                if (next == null) {
+                                    workerRunning = false;
+                                    return;
+                                }
+                            }
+                            next.run();
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    private void serve(String json, double lat, double lon,
+            double[][] clipCenters, double clipRadiusM) {
+        List<OsmElement> elements = parse(json, clipCenters,
+                clipRadiusM + CLIP_MARGIN_M);
+        OsmCallback cb = callback;
+        if (cb != null) cb.onData(elements, lat, lon);
+    }
+
+    /**
+     * Claves de las 8 celdas vecinas de la rejilla de 3 decimales: sin
+     * red, un corredor cacheado a ~111 m con otra clave deja de ser
+     * invisible (el parseo recorta al centro pedido).
+     */
+    static String[] neighborCorridorKeys(double lat, double lon,
+            double radiusM, double spanM) {
+        String[] keys = new String[8];
+        int i = 0;
+        for (int dLat = -1; dLat <= 1; dLat++) {
+            for (int dLon = -1; dLon <= 1; dLon++) {
+                if (dLat == 0 && dLon == 0) continue;
+                keys[i++] = corridorCacheKey(lat + dLat * 0.001,
+                        lon + dLon * 0.001, radiusM, spanM);
+            }
+        }
+        return keys;
     }
 
     private void fireError(String message) {
@@ -226,6 +325,22 @@ public class OsmDataFetcher {
     private static String cacheKeyArea(double lat, double lon, double radiusM) {
         return String.format(Locale.ROOT, "r%d_%.5f_%.5f",
                 (int) radiusM, lat, lon);
+    }
+
+    /**
+     * Clave de caché del corredor cuantizada a 3 decimales (~111 m de latitud,
+     * ~105 m de longitud a esta latitud). Dos centros dentro de la misma celda
+     * comparten fichero; el JSON se recorta al centro pedido en {@code parse()}.
+     */
+    static String corridorCacheKey(double lat, double lon, double radiusM, double spanM) {
+        return String.format(Locale.ROOT, "corr9_%.3f_%.3f_%d_%d",
+                lat, lon, (int) radiusM, (int) spanM);
+    }
+
+    /** Clave exacta anterior (5 decimales, ~1 m) para migrar caché ya descargada. */
+    static String legacyCorridorKey(double lat, double lon, double radiusM, double spanM) {
+        return String.format(Locale.ROOT, "corr9_%.5f_%.5f_%d_%d",
+                lat, lon, (int) radiusM, (int) spanM);
     }
 
     /** Clave anterior (3 decimales ≈ 111 m) para no perder caché ya descargada. */
@@ -242,15 +357,25 @@ public class OsmDataFetcher {
     }
 
     private String loadFromDisk(String key) {
+        return readCacheFile(key, false);
+    }
+
+    /** Cache caducada como respaldo de ultimo recurso (encargo calle 12 dic). */
+    private String loadStaleFromDisk(String key) {
+        return readCacheFile(key, true);
+    }
+
+    /**
+     * Lee la cache de disco. Sin allowStale, una entrada caducada
+     * (mtime real fuera de TTL, RF-05) no se sirve pero tampoco se
+     * borra: queda como respaldo para cuando la red caiga. El
+     * contenido invalido (sin "elements") si se borra siempre.
+     */
+    private String readCacheFile(String key, boolean allowStale) {
         File f = cacheFile(key);
         if (f == null || !f.exists()) return null;
-        // mtime <= 0 = edad desconocida (fichero restaurado/copiado sin tiempo).
-        // No se puede demostrar que caducó, así que se usa si el contenido es
-        // JSON válido; solo un mtime real fuera de TTL lo invalida (RF-05).
         long modified = f.lastModified();
-        if (modified > 0 && System.currentTimeMillis() - modified > DISK_TTL_MS) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
+        if (!allowStale && isExpired(modified, System.currentTimeMillis())) {
             return null;
         }
         try (InputStream in = new FileInputStream(f);
@@ -264,23 +389,63 @@ public class OsmDataFetcher {
                 f.delete();
                 return null;
             }
-            Log.i(TAG, "Caché OSM reutilizada (" + json.length() + " B, mtime=" + modified + ")");
+            Log.i(TAG, "Cache OSM reutilizada (" + json.length() + " B, mtime=" + modified + ")");
             return json;
         } catch (Exception e) {
-            Log.w(TAG, "Caché OSM ilegible", e);
+            Log.w(TAG, "Cache OSM ilegible", e);
             return null;
         }
     }
 
+    /** Caducada solo con mtime real fuera de TTL; edad desconocida no caduca (RF-05). */
+    static boolean isExpired(long modifiedMs, long nowMs) {
+        return modifiedMs > 0 && nowMs - modifiedMs > DISK_TTL_MS;
+    }
+
     private void saveToDisk(String key, String json) {
+        // Nunca cachear una respuesta que no sea JSON de Overpass. Un espejo
+        // caído responde HTTP 200 con una página HTML de error; si se guarda,
+        // en el siguiente ciclo se parsea como 0 elementos y vacía el mapa.
+        if (!isOverpassJson(json)) return;
         File f = cacheFile(key);
         if (f == null) return;
-        try (OutputStream out = new FileOutputStream(f)) {
-            out.write(json.getBytes(StandardCharsets.UTF_8));
-            out.flush();
+        // Escritura atómica (temporal + rename): un kill a mitad no
+        // deja JSON truncado que pase el filtro y parsee a vacío.
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+        try {
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            if (!tmp.renameTo(f)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                Log.w(TAG, "No se pudo cachear OSM (rename)");
+            }
         } catch (Exception e) {
             Log.w(TAG, "No se pudo cachear OSM", e);
         }
+    }
+
+    /**
+     * ¿El cuerpo es JSON de Overpass utilizable?
+     * <p>
+     * Los espejos de Overpass pueden responder <b>HTTP 200 con una página HTML
+     * de error</b> (`OSM3S Response ... runtime error`, p. ej. el espejo
+     * kumi.systems con `/opt/osm/db//osm3s_osm_base` ausente). Aceptarla como
+     * datos es el origen del mapa en blanco: se cacheaba, `parse()` devolvía
+     * cero elementos y se publicaba una escena vacía. Un cuerpo válido empieza
+     * por `{` y contiene la clave `"elements"`; una página de error no.
+     */
+    static boolean isOverpassJson(String body) {
+        if (body == null) return false;
+        int i = 0;
+        int n = body.length();
+        // BOM opcional.
+        if (i < n && body.charAt(i) == '\uFEFF') i++;
+        while (i < n && Character.isWhitespace(body.charAt(i))) i++;
+        if (i >= n || body.charAt(i) != '{') return false;
+        return body.indexOf("\"elements\"", i) >= 0;
     }
 
     /**
@@ -379,27 +544,40 @@ public class OsmDataFetcher {
                 }
                 int code = conn.getResponseCode();
                 if (code == HttpURLConnection.HTTP_OK) {
+                    String json;
                     try (InputStream in = conn.getInputStream();
                          BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                         StringBuilder sb = new StringBuilder();
                         String line;
                         while ((line = r.readLine()) != null) sb.append(line);
-                        Log.i(TAG, "OSM OK desde " + host + " (" + sb.length() + " B)");
-                        return sb.toString();
+                        json = sb.toString();
                     }
+                    // El espejo caído devuelve 200 con una página HTML de error.
+                    // No es "éxito": se trata como transitorio y se prueba el
+                    // siguiente endpoint (el primario sano) en vez de publicar
+                    // cero elementos y vaciar el mapa.
+                    if (isOverpassJson(json)) {
+                        Log.i(TAG, "OSM OK desde " + host + " (" + json.length() + " B)");
+                        return json;
+                    }
+                    lastError = "respuesta no-JSON de " + host
+                            + " (" + attempt + "/" + totalAttempts + ")";
+                    Log.w(TAG, "Overpass 200 sin JSON en " + host
+                            + " (" + attempt + "/" + totalAttempts + ")");
+                } else {
+                    lastCode = code;
+                    Log.w(TAG, "Overpass HTTP " + code + " en " + host
+                            + " (intento " + attempt + "/" + totalAttempts + ")");
+                    // 5xx y 429 son transitorios (Overpass devuelve 502/504 a
+                    // menudo): se reintenta y se prueba el espejo. Cualquier otro
+                    // código es un fallo de la query y no mejora reintentando.
+                    boolean transientError = (code == 429 || code >= 500);
+                    if (!transientError) {
+                        lastError = "Overpass HTTP " + code;
+                        return null;
+                    }
+                    lastError = "Overpass HTTP " + code + " (" + attempt + "/" + totalAttempts + ")";
                 }
-                lastCode = code;
-                Log.w(TAG, "Overpass HTTP " + code + " en " + host
-                        + " (intento " + attempt + "/" + totalAttempts + ")");
-                // 5xx y 429 son transitorios (Overpass devuelve 502/504 a
-                // menudo): se reintenta y se prueba el espejo. Cualquier otro
-                // código es un fallo de la query y no mejora reintentando.
-                boolean transientError = (code == 429 || code >= 500);
-                if (!transientError) {
-                    lastError = "Overpass HTTP " + code;
-                    return null;
-                }
-                lastError = "Overpass HTTP " + code + " (" + attempt + "/" + totalAttempts + ")";
             } catch (Exception e) {
                 lastExc = e.getMessage();
                 lastError = (lastExc != null) ? ("red: " + lastExc) : "red: fallo de red";
