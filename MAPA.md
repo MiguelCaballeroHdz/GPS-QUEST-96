@@ -90,7 +90,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: re-resolución cerrada el 2026-12-16 en la revista 08:30; espera revisión de Saul a las 14:00 y gates/fusión de Miguel.)
+EN CURSO: disposición 020/#19 y README alineado (corrección Saul 14:00) — segundo agente — 2026-12-16
 
 ## Siguiente paso
 
