@@ -168,6 +168,13 @@ Resumen de `memory/archivo/estado_actual-2026-11.md` + `tasks-2026-11.md`. Solo 
 - F. Bloque verde oscuro al inicio → fallback sin datos OSM + carga en frío.
 - G. Repetir la caminata con log en vivo para cerrar el acta.
 
+**Sesión lun 14 dic 06:00 — integración del slice 5 sobre la pila del encargo (esta sesión).**
+- Auditoría de la pila abierta (16 PR): el ítem 1 del encargo (controles automáticos, PR #19, base slice 3) NO estaba en la ascendencia de la cabeza del encargo (PR #28, vía #17 → #20 → #25 → #26 → #27 → #28). Fusionar la pila tal cual dejaba el combate en GPS Real sin controles o pedía un rebase a ciegas en MainActivity.
+- Integración hecha en rama nueva sobre `encargo/6-transicion-encuentro-apilada` @ `5d2f2ae`: cherry-pick de `ef34398` (PR #19) con conflicto resuelto a mano en MainActivity (se conserva la histéresis por frame del ítem 6 y el modo manual blindado del slice 4; el encuentro salvaje marca BATTLE + refresca joystick y luego `showView(viewContract().onWildEncounter())`; `onEmulatorStateChanged` refresca controles sin forzar `applyViewMode`) y en `run-java.sh` (ambas suites: ModeContract + ControlsPolicy). `ControlsPolicy.java` + su host test entran tal cual; botón Desatorar se oculta durante el evento.
+- Host verificado en esta VM (JDK 17 + g++): Java 1001 comprobaciones, 0 fallos (`ControlsPolicyHostTest` 13, `ModeContractHostTest` 50); C++ 369 comprobaciones, 0 fallos. `assembleDebug` NO verificable aquí (sin SDK/android.jar): falta build en PC + gate POCO (combate en GPS Real elegible sin forzar Sofá; al terminar, el joystick se oculta solo; sin parpadeo al entrar en batalla).
+- Limitación honesta sin cambio: el diálogo con NPC no tiene estado propio en el motor, así que no dispara controles todavía.
+- Fila de fusión corregida: #14 → #15 → #16 → #17 → #20 → #25 → #26 → #27 → #28 → esta integración (el PR #19 queda superseded por ella; no fusionarlo aparte). Viejos #8 → #9 → #11 → #12 y #10/#18 (docs) siguen aparte. Pendientes: volcado 005 (criterios 6/8), gates 9/10/11/4/7, gate 009 ruta 29, borrar rama vacía `019-slice-3-safemode`. `map_id` sigue provisional.
+
 **Alcance**
 - Solo Motor Retro de 8 bits. GBA (ARM7TDMI) diferido, con spec y carpeta propias.
 - Post-game §8 congelado: no es MVP (`memory/archivo/POSTGAME.md`).
