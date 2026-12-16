@@ -521,6 +521,28 @@ int main() {
         CHECK(ppu.getFrameBuffer() != ppu.getDrawFrameBuffer());
     }
 
+    // ── Clasificador de estado (encargo calle 12 dic, ítem 6) ──
+    // Ventana deshabilitada por LCDC con WY/WX residuales en rango:
+    // MAP, no BATTLE. Ventana habilitada y dibujada: BATTLE.
+    // LCD apagado: BOOT.
+    {
+        Mmu m; Ppu ppu;
+        ppu.setMmu(&m);
+        setupDmg(m, ppu, 0x91);  // LCD on, BG on, ventana OFF
+        m.write(0xFF4A, 0);      // WY residual en rango
+        m.write(0xFF4B, 7);      // WX residual en rango
+        CHECK(runFrame(ppu));
+        CHECK(ppu.getEmulatorState() == gpsquest96::EmulatorState::MAP);
+
+        m.write(0xFF40, 0xB1);   // ventana ON (bit 5)
+        CHECK(runFrame(ppu));
+        CHECK(ppu.getEmulatorState() == gpsquest96::EmulatorState::BATTLE);
+
+        m.write(0xFF40, 0x11);   // LCD apagado
+        ppu.updateEmulatorState();
+        CHECK(ppu.getEmulatorState() == gpsquest96::EmulatorState::BOOT);
+    }
+
     if (failures == 0) {
         std::printf("OK: %d checks\n", checks);
         return 0;

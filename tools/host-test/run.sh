@@ -47,8 +47,7 @@ $CXX $CXXFLAGS "$ROOT/tools/host-test/test_apu.cpp" "$SRC/core/apu.cpp" -o "$OUT
 echo "== test_save_state =="
 $CXX $CXXFLAGS "$ROOT/tools/host-test/test_save_state.cpp" $COMMON_CPU -o "$OUT/test_save_state"
 echo "== test_timing =="
-$CXX $CXXFLAGS "$ROOT/tools/host-test/test_timing.cpp" $COMMON_PPU -o "$OUT/test_save_state" "$OUT"
-"$OUT/test_timing"
+$CXX $CXXFLAGS "$ROOT/tools/host-test/test_timing.cpp" $COMMON_PPU -o "$OUT/test_timing"
 
 "$OUT/test_mmu"
 "$OUT/test_sav" "$OUT"

@@ -265,6 +265,12 @@ private:
     // Ãšltimo resultado de LYC==LY. Sirve para disparar la IRQ de STAT solo
     // en el flanco (una vez por lÃ­nea), no en cada sync de modo.
     bool lycMatch_;
+    // Encargo calle 12 dic (ítem 6): ¿la ventana se dibujó en alguna
+    // scanline de este frame? El clasificador de estado lo usa en vez
+    // de muestrear WY/WX en VBlank: registros residuales con la
+    // ventana deshabilitada ya no clasifican BATTLE en el mundo
+    // abierto, y la animación de entrada a batalla no parpadea.
+    bool windowDrawnThisFrame_ = false;
 
     // Estado del emulador (spec 016, slice 2)
     EmulatorState emulatorState_ = EmulatorState::BOOT;

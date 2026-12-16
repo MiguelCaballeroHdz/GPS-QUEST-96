@@ -376,6 +376,7 @@ void Ppu::renderWindow() {
     // WX=166 => 1 columna visible; WX>166 => ventana deshabilitada.
     const int winX = (int) wx_ - 7;
     if (winX >= 160) return;          // fuera de pantalla: no avanza el contador
+    windowDrawnThisFrame_ = true;     // esta scanline sí pinta ventana
 
     // Tilemap de la ventana: LCDC.6 elige 0x9C00; si no, 0x9800.
     const uint16_t tileMapAddr = (lcdc_ & 0x40) ? 0x9C00 : 0x9800;
@@ -690,9 +691,13 @@ void Ppu::updateEmulatorState() {
         return;
     }
 
-    // Ventana activa (WY/WX configurados): posible batalla o menú de texto
-    // Si WY es razonable y WX está en pantalla, es probable que sea batalla o diálogo.
-    const bool windowActive = (wy < 144 && wx <= 166);
+    // Ventana activa de verdad (ítem 6): bit de habilitación de LCDC
+    // + WY/WX en rango + ventana DIBUJADA en alguna scanline de este
+    // frame. Antes bastaba WY/WX residuales: clasificaba BATTLE en el
+    // mundo abierto y MAP a mitad de la animación de batalla.
+    const bool windowActive = (lcdc & 0x20) != 0 && wy < 144 && wx <= 166
+            && windowDrawnThisFrame_;
+    windowDrawnThisFrame_ = false;  // el próximo frame vuelve a contar
 
     // Si la ventana está activa y no estamos en VBlank, es BATTLE o MENU
     if (windowActive) {

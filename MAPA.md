@@ -16,7 +16,25 @@ siempre (decisión 2026-11-10).
 - Copia de Miguel en su PC: `C:\Dev\gps-quest-96`
 - Cadena consolidada en la rama `004-slice-5`. No tocar `main` directo.
 
-## Estado actual (2026-12-11)
+## Estado actual (2026-12-13)
+
+- **Encargo de calle 12 dic ejecutado** (nota de revisión del PR #18,
+  aún abierto sin fusionar al 2026-12-13; es solo mapa y no bloquea):
+  ítem 1 en el PR #19 (controles automáticos, base slice 3; al fusionar
+  #17 puede pedir rebase en MainActivity); ítems 2–6 en la pila
+  `encargo/2-modo-forzable` → `encargo/3-pasos-clima` →
+  `encargo/4-cache-mapa` → `encargo/5-menu-savestate` →
+  `encargo/6-transicion-encuentro`, apilada sobre
+  `019-slice-4-modo-blindado`. Orden de fusión: #14 → #15 → #16 → #17
+  → #19 (con su rebase) → encargo 2 → 3 → 4 → 5 → 6. El PR #18 puede
+  fusionarse en cualquier momento.
+- El ítem 4 hace aterrizar en la pila los commits de
+  `perf/osm-cache-100m` y de `fix/osm-overpass-body` (cherry-picks
+  limpios): la rama de gate `gate/019-slice-4` queda superada por la
+  pila del encargo. Saul/Miguel validan ese aterrizaje al revisar.
+- Nada del encargo está probado en la PC ni en el POCO de Miguel:
+  verificado solo en host (ver reporte 2026-12-13). Siguiente paso:
+  rebuild con opencode + re-caminata de gates.
 
 - Capa 1 (emulación con audio real y colores) cerrada en dispositivo:
   gate POCO 5 min pasado (FPS 59,7–59,8, underruns=0, 0 FATAL/ANR/crash).
@@ -49,18 +67,31 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: encargo calle 12 dic — segundo agente — 2026-12-13
+(Sin candado: el encargo de calle 12 dic cerró el 2026-12-13.)
 
 ## Siguiente paso
 
-Revisar y fusionar la cadena de la spec 019 (#14 → #15 → #16 → PR del
-slice 4) y correr los gates POCO pendientes (criterios 6, 8, 9, 10 y
-11; criterio 4 matando el proceso y criterio 7 retrocediendo). Con la
-019 cerrada, lo siguiente del plan es la 005 (bloqueada por el volcado
-POCO), la 008/007 y el RTC MBC3, en el orden que decida Miguel.
+1. Miguel fusiona el PR #18 (solo mapa) cuando quiera y revisa la pila
+   del encargo en orden: #14 → #15 → #16 → #17 → #19 (rebase sobre
+   #17 si MainActivity lo pide) → encargo 2 → 3 → 4 → 5 → 6.
+2. Rebuild con opencode en su PC e instalación en el POCO X7 Pro.
+3. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
+   más los criterios del encargo (CAMBIAR MODO responde al instante,
+   controles en combate GPS Real, Pasos/Clima vivos, mapa sin beige
+   con red caída, reanudación sin intro, sin parpadeo al entrar en
+   batalla).
+4. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
+   de Miguel; con la 019 cerrada, lo siguiente del plan es la 005,
+   la 008/007 y el RTC MBC3, en el orden que decida Miguel.
 
 ## Pendientes de Miguel
 
+- Fusionar el PR #18 (mapa del encargo; seguía abierto el 2026-12-13).
+- Revisar y fusionar la pila del encargo de calle (PRs de
+  `encargo/2..6` tras #17 y #19) y validar el aterrizaje de
+  `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
+- Rebuild con opencode + re-caminata de gates (criterios 11, 4, 7, 9,
+  10 y los del encargo).
 - Revisar y fusionar PRs (#14, #15, #16; también merges #8 → #9 → #11 → #12).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
@@ -170,6 +201,73 @@ Formato de cada reporte:
   de verdad (criterio 4 en calle), ni retroceder físicamente
   (criterio 7). `assembleDebug` no se corrió de este lado.
 
+
+### 2026-12-13 — segundo agente (Takamura)
+- Hecho: encargo de calle 12 dic completo en código. Ítem 1 (controles
+  automáticos) ya estaba entregado en el PR #19 (base slice 3;
+  limitación declarada: el diálogo con NPC aún no tiene estado propio
+  y no dispara controles). Ítem 2: CAMBIAR MODO forzable e inmediato
+  con motivo visible si el GPS está apagado, auto-promoción del Sofá
+  automático al primer fix, agua con histéresis 20/30 m y forzado
+  manual que manda hasta salir/reentrar, y Modo Seguro por intención
+  de cruce (pausa la ruta, el avatar sigue caminando; al reanudar el
+  camino se recalcula desde la casilla ROM actual; indicador
+  persistente en vez de flash). Ítem 3: el HUD ya no pisa el clima con
+  «--» cada segundo, reintento de clima a los 15 s tras error, pasos
+  con velocidad derivada de dos fixes, diagnóstico visible del
+  podómetro (sin sensor/sin permiso), pasos en lote consumen una
+  dirección por paso y geovalla de agua solo con fix real. Ítem 4:
+  aterrizan `perf/osm-cache-100m` y `fix/osm-overpass-body`
+  (cherry-picks), caché caducada y celdas vecinas servidas al instante
+  con refresco en fondo (stale-while-revalidate), coalescencia de
+  pedidos, cortocircuito de red de 60 s, escritura atómica y costura
+  del acumulador por geometría más larga. Ítem 5: menú único (un
+  engrane, un panel con scroll y secciones; fuera la pantalla de
+  configuración separada), la ROM se muestra por título o nombre de
+  archivo nunca con ruta, y save state nativo versionado
+  (CPU/MMU/PPU/APU/MBC) con captura en frontera de frame, guardado
+  periódico ~30 s y al pausar, archivo atómico por game code y
+  reanudación automática sin pasar por la intro; «Reiniciar juego»
+  borra el estado sin tocar el .sav de batería. Ítem 6: clasificador
+  PPU por ventana dibujada de verdad, histéresis de vista por frames
+  con candado de encuentro y fundido de ~200 ms conservando la
+  última textura válida.
+- Diagnóstico del ítem 2 (antes de corregir): CAMBIAR MODO fallaba
+  porque `gpsEnabled` significaba «último fix a <7 km/h» (el filtro
+  del podómetro vetaba el modo, en silencio y con estado obsoleto),
+  el Sofá de arranque quedaba latcheado sin auto-promoción al llegar
+  el primer fix, y la geovalla de agua (<20 m sin histéresis) era un
+  segundo veto latcheable. El avatar se congelaba porque la pausa M9
+  estaba implementada como congelar el sprite (con camino activo,
+  pausar el camino = cero pulsos) y el disparador por proximidad
+  sola (≤15 m del eje, reanudar >25 m) se latchea caminando por la
+  banqueta paralela a una avenida, sin puerta de precisión/frescura.
+- Verificado (y cómo): suites host completas verdes tras cada ítem
+  con JDK 17 (`tools/host-test/run-java.sh`) y g++
+  (`tools/host-test/run.sh`): Java con ControlModeHostTest (14),
+  SafeModeHostTest (32), QuickStateHostTest (25), OsmAccumulator (6),
+  OsmCacheKey (21) y ModeContract con secuencias de parpadeo; C++ con
+  test_save_state nuevo (17: round-trip byte a byte, determinismo de
+  framebuffer, truncado rechazado) y casos de clasificador en
+  test_cgb_ppu. La compilación Android completa no es posible en la
+  VM sin SDK: MainActivity/GameEngine/JNI no se compilaron contra
+  android.jar de este lado.
+- Pendiente: revisión de Saul y fusión en orden (#14 → #15 → #16 →
+  #17 → #19 con rebase → encargo 2 → 3 → 4 → 5 → 6); fusionar el
+  PR #18; rebuild con opencode; re-caminata de gates criterios 11,
+  4, 7, 9 y 10; criterios 6/8 y volcado 005 de Miguel. Decisiones a
+  revisar por Saul: semántica M9 por intención de cruce (proyección
+  de 20 m o ≤5 m del eje; precisión >20 m no inicia pausa; fix viejo
+  >15 s la libera), agua con forzado manual que manda, auto-promoción
+  del Sofá automático, save state v1 sin frame buffers ni anillo PCM
+  (se redibujan/reinician al cargar), y el aterrizaje de
+  `perf/osm-cache-100m`/`fix/osm-overpass-body` en el ítem 4.
+- No probado: nada en la PC ni en el POCO de Miguel. No se comprobó
+  en dispositivo que CAMBIAR MODO responda en calle, que el avatar no
+  se congele junto a una avenida, que Pasos/Clima vivan en los
+  videos, que el mapa aguante con Overpass caído, que la reanudación
+  salte la intro en un juego real, ni que el parpadeo desaparezca.
+  `assembleDebug` no se corrió de este lado.
 
 ## Notas de revisión
 
