@@ -1,4 +1,3 @@
-# MAPA — GPS Quest '96
 
 ## Qué es
 
@@ -69,7 +68,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: integración slice 5 cerrada el 2026-12-14; espera revisión/fusión de Miguel.)
+EN CURSO: re-resolución de la cadena GPS contra main + fila única hasta #30 y orden GPS (revista 08:30) — segundo agente — 2026-12-16
 
 ## Siguiente paso
 
