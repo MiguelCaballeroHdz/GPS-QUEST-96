@@ -18,6 +18,7 @@ import com.gpsquest96.route.RouteFormatException;
 import com.gpsquest96.route.RouteNode;
 import com.gpsquest96.route.RouteProgress;
 import com.gpsquest96.route.RouteValidator;
+import com.gpsquest96.route.UnstuckHandler;
 import com.gpsquest96.emulator.core.EmulationPipeline;
 
 /**
@@ -88,6 +89,11 @@ public class GameEngine {
     // hasActivePath() para no pisar la cruceta con el rumbo.
     private volatile PathFollower pathFollower;
     private final Object pathLock = new Object();
+
+    // Spec 019, slice 2: auto-desatorar + botón Desatorar (M6/M7). El
+    // handler lleva el enfriamiento del botón; el auto-desatorar se
+    // decide en consumePathStep con la señal del PathFollower.
+    private final UnstuckHandler unstuckHandler = new UnstuckHandler();
     private int[] eventFlags = new int[256]; // Variables de progreso (RULES.md Ã‚Â§4)
 
     // Spec 004, slice 4: avance monotónico (R5, R6, R8). El progreso
@@ -168,6 +174,16 @@ public class GameEngine {
          * escritor: sigue habiendo un solo updateJoypad().
          */
         default void onPathDirection(Pathfinder.Direction direction) {
+        }
+
+        /**
+         * Spec 019, slice 2: el sprite se atascó y no hay salida (sin
+         * paso lateral libre o sin camino tras recalcular, M6). El
+         * camino ya se limpió: el sprite está en pausa hasta que el
+         * jugador pulse Desatorar o fije otro destino. Método default;
+         * MainActivity lo implementa avisando en pantalla.
+         */
+        default void onPathPaused() {
         }
     }
 
@@ -748,9 +764,21 @@ public class GameEngine {
      * en el D-Pad (MainActivity.onPathDirection). Sin camino no hay avance
      * por GPS: el sprite espera. Si el mapa cambió, el camino muere
      * (recálculo al cambiar de mapa, §3.4).
+     * <p>
+     * Spec 019, slice 2 (M6): si el sprite lleva más de 3 s sin cambiar
+     * de posición ROM aunque lleguen pasos, se desatora solo, una vez por
+     * atasco: un paso lateral + recalcular el camino desde la casilla
+     * esperada tras ese paso. El paso real que dispara el desatorar se
+     * gasta en el paso lateral, no en el camino. Si no hay paso lateral
+     * libre o el recálculo no da camino, el camino se limpia (el sprite
+     * se pausa, M3) y se avisa a la UI (onPathPaused). Si el pulso
+     * lateral no mueve al sprite (la rejilla decía transitable pero el
+     * juego no), el siguiente atasco (3 s después) recalcula desde la
+     * posición ROM real: el intento se rearma con cada recálculo.
      */
     private void consumePathStep(int[] map) {
-        Pathfinder.Direction direction;
+        Pathfinder.Direction direction = null;
+        boolean pathPaused = false;
         synchronized (pathLock) {
             if (pathFollower == null) return;
             if (pathFollower.isStaleForMap(map[0], map[1])) {
@@ -759,13 +787,51 @@ public class GameEngine {
                 pathFollower = null;
                 return;
             }
-            pathFollower.noteRomPosition(map[3], map[2], System.currentTimeMillis());
-            direction = pathFollower.consumeStep();
-            if (direction == null && pathFollower.isFinished()) {
-                Log.i(TAG, "019 destino alcanzado ("
-                        + pathFollower.destX() + "," + pathFollower.destY() + ")");
-                pathFollower = null;
+            long nowMs = System.currentTimeMillis();
+            pathFollower.noteRomPosition(map[3], map[2], nowMs);
+            if (pathFollower.isStuck(nowMs) && !pathFollower.hasUnstickAttempt()) {
+                pathFollower.markUnstickAttempted();
+                Pathfinder.Direction lateral = UnstuckHandler.lateralStep(
+                        pathFollower.grid(), map[3], map[2],
+                        pathFollower.nextDirection());
+                if (lateral != null) {
+                    int destX = pathFollower.destX();
+                    int destY = pathFollower.destY();
+                    int nx = map[3] + lateral.dx;
+                    int ny = map[2] + lateral.dy;
+                    java.util.List<Pathfinder.Direction> newPath =
+                            Pathfinder.findPath(pathFollower.grid(), nx, ny, destX, destY);
+                    if (!newPath.isEmpty()) {
+                        pathFollower = new PathFollower(pathFollower.grid(),
+                                newPath, nx, ny, destX, destY);
+                        Log.i(TAG, "019 auto-desatorar: paso " + lateral + " a ("
+                                + nx + "," + ny + "), camino recalculado: "
+                                + newPath.size() + " pasos");
+                        direction = lateral;
+                    } else {
+                        Log.i(TAG, "019 atascado: sin camino desde (" + nx + "," + ny
+                                + ") tras el paso lateral, pausa (M6)");
+                        pathFollower = null;
+                        pathPaused = true;
+                    }
+                } else {
+                    Log.i(TAG, "019 atascado sin paso lateral en (" + map[3] + "," + map[2]
+                            + "), pausa (M6)");
+                    pathFollower = null;
+                    pathPaused = true;
+                }
+            } else {
+                direction = pathFollower.consumeStep();
+                if (direction == null && pathFollower.isFinished()) {
+                    Log.i(TAG, "019 destino alcanzado ("
+                            + pathFollower.destX() + "," + pathFollower.destY() + ")");
+                    pathFollower = null;
+                }
             }
+        }
+        if (pathPaused) {
+            notifyPathPaused();
+            return;
         }
         if (direction != null && listener != null) {
             final Pathfinder.Direction dir = direction;
@@ -777,6 +843,33 @@ public class GameEngine {
                     }
                 }
             });
+        }
+    }
+
+    /** Spec 019, slice 2: avisa a la UI (hilo principal) de que el camino se pausó por atasco sin salida (M6). */
+    private void notifyPathPaused() {
+        if (listener == null) return;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (listener != null) {
+                    listener.onPathPaused();
+                }
+            }
+        });
+    }
+
+    /**
+     * Spec 019, slice 2 (M7): botón Desatorar. Un paso atrás por el
+     * camino, con enfriamiento (UnstuckHandler.BUTTON_COOLDOWN_MS). Se
+     * llama desde el hilo principal (MainActivity). El resultado dice
+     * qué pasó; si es STEPPED_BACK, MainActivity pulsa la dirección con
+     * el mismo pulso de 350 ms del camino.
+     */
+    public UnstuckHandler.ButtonPress pressUnstuckButton() {
+        synchronized (pathLock) {
+            return unstuckHandler.pressButton(pathFollower,
+                    System.currentTimeMillis());
         }
     }
 

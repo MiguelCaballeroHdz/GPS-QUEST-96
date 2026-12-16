@@ -75,6 +75,11 @@
     <string name="msg_route_skip_button" tools:ignore="MissingTranslation">Saltar</string>
     <string name="msg_route_skipped" tools:ignore="MissingTranslation">Nodo %1$d saltado</string>
     <string name="msg_route_skip_none" tools:ignore="MissingTranslation">Sin nodos pendientes para saltar</string>
+    <string name="btn_unstuck" tools:ignore="MissingTranslation">Desatorar</string>
+    <string name="msg_unstuck_no_path" tools:ignore="MissingTranslation">Sin camino activo: no hay paso atrás</string>
+    <string name="msg_unstuck_no_step" tools:ignore="MissingTranslation">Aún no diste ningún paso por el camino</string>
+    <string name="msg_unstuck_cooldown" tools:ignore="MissingTranslation">Desatorar en %1$d s</string>
+    <string name="msg_unstuck_paused" tools:ignore="MissingTranslation">Atascado sin camino: pulsa Desatorar</string>
     <string name="msg_only_gb_gbc_gba" tools:ignore="MissingTranslation">Solo ROMs GB/GBC/GBA</string>
     <string name="msg_gba_pending" tools:ignore="MissingTranslation">GBA pendiente: épico ARM en construcción</string>
     <string name="msg_gba_pending_picker" tools:ignore="MissingTranslation">GBA pendiente: épico ARM en construcción. Elige una GB/GBC o pulsa atrás para Demo.</string>
