@@ -28,7 +28,10 @@ public class OsmClassifyHostTest {
         terrainFallbacks();
         enumIsMinimalAndComplete();
         parseKeepsNodesAndWays();
+        roadClassFromHighwayTag();
+        parseCarriesRoadClass();
         clipGeometry();
+        corridorCoversDiagonals();
         System.out.println("OSM CLASSIFY HOST TEST OK (" + checks + " comprobaciones)");
     }
 
@@ -106,6 +109,74 @@ public class OsmClassifyHostTest {
         check("vía con geometría de 2 puntos", parsed.get(1).lats.length == 2);
     }
 
+    /** 2026-12-03 (019): jerarquía vial para el Modo Seguro, sin tocar Kind. */
+    private static void roadClassFromHighwayTag() {
+        check("primary → PRIMARY", OsmDataFetcher.RoadClass.fromHighwayTag("primary")
+                == OsmDataFetcher.RoadClass.PRIMARY);
+        check("secondary → SECONDARY", OsmDataFetcher.RoadClass.fromHighwayTag("secondary")
+                == OsmDataFetcher.RoadClass.SECONDARY);
+        check("trunk → TRUNK", OsmDataFetcher.RoadClass.fromHighwayTag("trunk")
+                == OsmDataFetcher.RoadClass.TRUNK);
+        check("trunk_link → TRUNK", OsmDataFetcher.RoadClass.fromHighwayTag("trunk_link")
+                == OsmDataFetcher.RoadClass.TRUNK);
+        check("motorway → MOTORWAY", OsmDataFetcher.RoadClass.fromHighwayTag("motorway")
+                == OsmDataFetcher.RoadClass.MOTORWAY);
+        check("Primary (mayúsculas) → PRIMARY", OsmDataFetcher.RoadClass.fromHighwayTag(" Primary ")
+                == OsmDataFetcher.RoadClass.PRIMARY);
+        check("primary es mayor", OsmDataFetcher.RoadClass.PRIMARY.isMajor());
+        check("secondary es mayor", OsmDataFetcher.RoadClass.SECONDARY.isMajor());
+        check("trunk es mayor", OsmDataFetcher.RoadClass.TRUNK.isMajor());
+        check("motorway es mayor", OsmDataFetcher.RoadClass.MOTORWAY.isMajor());
+        check("residential no es mayor", !OsmDataFetcher.RoadClass.RESIDENTIAL.isMajor());
+        check("living_street → RESIDENTIAL", OsmDataFetcher.RoadClass.fromHighwayTag("living_street")
+                == OsmDataFetcher.RoadClass.RESIDENTIAL);
+        check("service → SERVICE", OsmDataFetcher.RoadClass.fromHighwayTag("service")
+                == OsmDataFetcher.RoadClass.SERVICE);
+        check("footway → OTHER y no mayor", OsmDataFetcher.RoadClass.fromHighwayTag("footway")
+                == OsmDataFetcher.RoadClass.OTHER
+                && !OsmDataFetcher.RoadClass.OTHER.isMajor());
+        check("vacío → NONE", OsmDataFetcher.RoadClass.fromHighwayTag("")
+                == OsmDataFetcher.RoadClass.NONE);
+        check("null → NONE", OsmDataFetcher.RoadClass.fromHighwayTag(null)
+                == OsmDataFetcher.RoadClass.NONE);
+    }
+
+    /** El parser real conserva la clase vial y Kind sigue siendo HIGHWAY. */
+    private static void parseCarriesRoadClass() {
+        String json = "{\"elements\":["
+                + wayJson(1, "primary") + ","
+                + wayJson(2, "secondary") + ","
+                + wayJson(3, "trunk") + ","
+                + wayJson(4, "residential") + ","
+                + wayJson(5, "footway") + ","
+                + "{\"type\":\"way\",\"id\":6,\"tags\":{\"leisure\":\"park\"},"
+                + "\"geometry\":[{\"lat\":19.5,\"lon\":-96.9},"
+                + "{\"lat\":19.5001,\"lon\":-96.9}]}"
+                + "]}";
+        List<OsmDataFetcher.OsmElement> parsed = OsmDataFetcher.parse(json);
+        check("parse: primary → PRIMARY", parsed.get(0).roadClass
+                == OsmDataFetcher.RoadClass.PRIMARY);
+        check("parse: secondary → SECONDARY", parsed.get(1).roadClass
+                == OsmDataFetcher.RoadClass.SECONDARY);
+        check("parse: trunk → TRUNK", parsed.get(2).roadClass
+                == OsmDataFetcher.RoadClass.TRUNK);
+        check("parse: residential → RESIDENTIAL", parsed.get(3).roadClass
+                == OsmDataFetcher.RoadClass.RESIDENTIAL);
+        check("parse: footway → OTHER", parsed.get(4).roadClass
+                == OsmDataFetcher.RoadClass.OTHER);
+        check("parse: Kind sigue HIGHWAY", parsed.get(0).kind
+                == OsmDataFetcher.Kind.HIGHWAY);
+        check("parse: vía mayor detectada", parsed.get(0).roadClass.isMajor());
+        check("parse: parque sin clase vial", parsed.get(5).roadClass
+                == OsmDataFetcher.RoadClass.NONE);
+    }
+
+    private static String wayJson(long id, String highway) {
+        return "{\"type\":\"way\",\"id\":" + id + ",\"tags\":{\"highway\":\"" + highway + "\"},"
+                + "\"geometry\":[{\"lat\":19.5,\"lon\":-96.9},"
+                + "{\"lat\":19.5001,\"lon\":-96.9}]}";
+    }
+
     /**
      * Criterio 2026-11-08: una vía que solo cruza el círculo no debe entrar
      * completa. Se conservan únicamente los puntos dentro de la unión de círculos.
@@ -136,6 +207,70 @@ public class OsmClassifyHostTest {
         check("recorte: unión conserva el segundo centro",
                 union.size() == 3 && union.get(2).id == 3);
         check("sin centros no recorta", OsmDataFetcher.parse(json).size() == 5);
+    }
+
+    /**
+     * Follow-up 2026-11-09 (spec 004 slice 2): el corredor cubre tambien las
+     * diagonales. Antes: 5 centros (ancla + 4 cardinales), alcance ~208 m en
+     * diagonal y ~270 m en los ejes. Ahora: 9 centros (ancla + 4 cardinales +
+     * 4 diagonales a spanM), alcance ~270 m tambien en diagonal.
+     */
+    private static void corridorCoversDiagonals() {
+        double lat = 19.5, lon = -96.9, radiusM = 150.0, spanM = 120.0;
+        String q = OsmDataFetcher.buildCorridorQuery(lat, lon, radiusM, spanM);
+        java.util.Set<String> centers = new java.util.HashSet<String>();
+        int aroundCount = 0;
+        int idx = 0;
+        while ((idx = q.indexOf("(around:150,", idx)) >= 0) {
+            aroundCount++;
+            int end = q.indexOf(')', idx);
+            centers.add(q.substring(idx, end + 1));
+            idx = end + 1;
+        }
+        check("corredor: 9 centros x 12 clausulas = 108 around", aroundCount == 108);
+        check("corredor: 9 centros distintos", centers.size() == 9);
+        // Geometria: 1 centro + 8 satelites a spanM en los 8 rumbos.
+        boolean[] bearingSeen = new boolean[8];
+        double diagReach = 0.0;
+        for (String c : centers) {
+            // c es "(around:150,lat,lon)": extraer lat/lon.
+            String inner = c.substring("(around:150,".length(), c.length() - 1);
+            String[] parts = inner.split(",");
+            double clat = Double.parseDouble(parts[0]);
+            double clon = Double.parseDouble(parts[1]);
+            double d = haversineM(lat, lon, clat, clon);
+            if (d < 1.0) continue;
+            check("corredor: satelite a spanM (" + Math.round(d) + " m)",
+                    Math.abs(d - spanM) < 2.0);
+            double br = bearingDeg(lat, lon, clat, clon);
+            int slot = (int) Math.round(br / 45.0) % 8;
+            bearingSeen[slot] = true;
+            if (slot % 2 == 1) diagReach = Math.max(diagReach, d + radiusM);
+        }
+        for (int i = 0; i < 8; i++) {
+            check("corredor: rumbo " + (i * 45) + " cubierto", bearingSeen[i]);
+        }
+        check("corredor: alcance diagonal >= 265 m (" + Math.round(diagReach) + " m)",
+                diagReach >= 265.0);
+    }
+
+    private static double haversineM(double lat1, double lon1, double lat2, double lon2) {
+        double r = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * r * Math.asin(Math.sqrt(a));
+    }
+
+    private static double bearingDeg(double lat1, double lon1, double lat2, double lon2) {
+        double dLon = Math.toRadians(lon2 - lon1);
+        double y = Math.sin(dLon) * Math.cos(Math.toRadians(lat2));
+        double x = Math.cos(Math.toRadians(lat1)) * Math.sin(Math.toRadians(lat2))
+                - Math.sin(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.cos(dLon);
+        double br = Math.toDegrees(Math.atan2(y, x));
+        return (br + 360.0) % 360.0;
     }
 
     private static OsmDataFetcher.Kind kind(String tagsJson) {

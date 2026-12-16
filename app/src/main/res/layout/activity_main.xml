@@ -213,6 +213,16 @@
             android:padding="8dp" />
 
         <TextView
+            android:id="@+id/tv_opt_skip_route_node"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Saltar nodo pendiente"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
             android:id="@+id/tv_opt_view"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -431,5 +441,21 @@
         </LinearLayout>
 
     </LinearLayout>
+
+    <!-- Atribución OSM (spec 018 D4): siempre visible, por los datos
+         (el mapa ilustrado es OSM aunque ya no use tiles). -->
+    <TextView
+        android:id="@+id/tv_osm_attr"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="4dp"
+        android:background="#80000000"
+        android:padding="3dp"
+        android:text="© OpenStreetMap contributors"
+        android:textColor="#FFFFFF"
+        android:textSize="10sp"
+        android:fontFamily="monospace"
+        android:visibility="visible" />
 
 </FrameLayout>

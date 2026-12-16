@@ -36,18 +36,41 @@ $sources = @($stubs) + @(
     (Join-Path $root "app\src\main\java\com\gpsquest96\gps\GeofenceManager.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\gps\OsmAccumulator.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\gps\OsmDataFetcher.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\render\IllustratedMap.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteFormatException.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteNode.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\Route.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteGenerator.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteValidator.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgress.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteAutoAction.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionPermission.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionGrid.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\Pathfinder.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\PathFollower.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteBundle.java"),
-    (Join-Path $root "app\src\main\java\com\gpsquest96\render\OsmRasterGrid.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RomPositionReader.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgressTracker.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\render\SpriteExtractor.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\avatar\AvatarData.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\avatar\AvatarSprites.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\render\TileAtlas.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\emulator\core\EmulationPipeline.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\emulator\AudioStats.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\PuebloHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\GeofenceHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\com\gpsquest96\gps\OsmClassifyHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\RouteValidatorHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\RouteProgressHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\RouteAutoActionHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\PathfinderHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\PathFollowerHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteBundleHostTest.java"),
-    (Join-Path $PSScriptRoot "java\test\hosttest\RasterGridHostTest.java")
+    (Join-Path $PSScriptRoot "java\test\hosttest\IllustratedMapHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\SpriteExtractorHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\AvatarSpritesHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\AudioStatsHostTest.java")
 )
 
 & $javac -encoding UTF-8 -cp $jsonJar -d $out $sources
@@ -74,12 +97,57 @@ if ($code -eq 0) {
 }
 
 if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.RouteValidatorHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.RouteProgressHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.RouteAutoActionHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.PathfinderHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.PathFollowerHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" hosttest.RouteBundleHostTest
     $code = $LASTEXITCODE
 }
 
 if ($code -eq 0) {
-    & $java -cp "$out;$jsonJar" hosttest.RasterGridHostTest
+    & $java -cp "$out;$jsonJar" hosttest.IllustratedMapHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.SpriteExtractorHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.AvatarSpritesHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.AudioStatsHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.RouteProgressHostTest
     $code = $LASTEXITCODE
 }
 

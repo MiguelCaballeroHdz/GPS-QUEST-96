@@ -9,6 +9,15 @@ import com.gpsquest96.bluetooth.AccessoryGattService;
 import com.gpsquest96.gps.GeofenceManager;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.CollisionGrid;
+import com.gpsquest96.route.PathFollower;
+import com.gpsquest96.route.Pathfinder;
+import com.gpsquest96.route.Route;
+import com.gpsquest96.route.RouteAutoAction;
+import com.gpsquest96.route.RouteFormatException;
+import com.gpsquest96.route.RouteNode;
+import com.gpsquest96.route.RouteProgress;
+import com.gpsquest96.route.RouteValidator;
 import com.gpsquest96.emulator.core.EmulationPipeline;
 
 /**
@@ -61,7 +70,36 @@ public class GameEngine {
     // Estado del juego (volatile: UI escribe, EmuLoop lee).
     private volatile boolean isRunning = false;
     private volatile boolean isPaused = false;
+
+    // Estado actual del emulador (spec 016, slice 3). Volatile: lo escribe
+    // el hilo de emulacion y lo lee la UI.
+    private volatile EmulatorState currentState = EmulatorState.BOOT;
+
+    // Spec 009, slice 3: peticion de encuentro encolada por onRealStep
+    // (hilo del sensor) y consumida en update() (hilo de emulacion), el
+    // unico que puede avanzar la CPU del juego. Un booleano basta: los
+    // pasos que llegan antes del siguiente frame colapsan en un intento.
+    private volatile boolean pendingWildEncounter = false;
+
+    // Spec 019, slice 1: camino activo (Pathfinder + PathFollower). Lo
+    // escribe el hilo principal (setPathDestination/clearPath) y lo consume
+    // el hilo del sensor (onRealStep): el candado evita que un cambio de
+    // destino a mitad de paso deje el índice a medias. Volatile: la UI lee
+    // hasActivePath() para no pisar la cruceta con el rumbo.
+    private volatile PathFollower pathFollower;
+    private final Object pathLock = new Object();
     private int[] eventFlags = new int[256]; // Variables de progreso (RULES.md Ã‚Â§4)
+
+    // Spec 004, slice 4: avance monotónico (R5, R6, R8). El progreso
+    // (posicion + resueltos[]) lo lleva RouteProgress y vive en
+    // filesDir/routes/progress_<rom_key>.json, aparte de la ruta (que es
+    // de solo lectura). La ruta y el archivo los pone MainActivity con
+    // setRoute(); por defecto no hay ruta activa y no se evalúa nada.
+    private volatile RouteProgress routeProgress;
+    private java.io.File routeProgressFile;
+    private RouteValidator.RomSnapshot lastRomSnapshot;
+    private int lastEvaluatedFixCount = -1;
+    private RouteValidator.Validation lastValidation;
 
     // RULES.md Ã‚Â§6: throttle de clima (la bomba de frames corre a 4fps;
     // Open-Meteo no debe consultarse mÃƒÂ¡s de 1 vez por minuto).
@@ -80,6 +118,77 @@ public class GameEngine {
         void onStatusAlert();
         void onSaveCompleted();
         void onWildEncounter(int species, int level, int mapGroup, int mapNumber);
+
+        /**
+         * Spec 016, slice 3: el estado del emulador cambio. Metodo default
+         * para que los implementadores existentes sigan compilando; el
+         * slice 4 lo implementa en MainActivity con la reaccion de UI.
+         */
+        default void onEmulatorStateChanged(EmulatorState newState) {
+        }
+
+        /**
+         * Spec 004, slice 4: un nodo de la ruta quedó resuelto. Método
+         * default para que los implementadores existentes sigan compilando;
+         * MainActivity lo usa para marcar `route_nodo0_resuelto` (el ancla
+         * se vuelve inmutable, R1) y actualizar la línea de ruta.
+         */
+        default void onRouteNodeResolved(int nodeIndex) {
+        }
+
+        /**
+         * Spec 004, slice 5: el nodo evaluado está dentro de su radio y su
+         * acción pide interacción (R9). ENTER/TALK → auto-A sin cambiar de
+         * modo; USE/BATTLE/WAIT → Modo Sofá. El rumbo es del fix real al
+         * nodo (cardinal del intento). Método default; MainActivity lo
+         * implementa con la secuencia anti-atasco (R7) y el cambio a Sofá.
+         * Se avisa en cada fix con llegada; el receptor desduplica por
+         * nodo. Se avisa también cuando el nodo acaba de resolverse: la
+         * resolución de ruta no abre la puerta en el juego, el A sí.
+         */
+        default void onRouteNodeAction(int nodeIndex, RouteNode.Action action,
+                float bearingDeg) {
+        }
+
+        /**
+         * Spec 004, slice 6b: un nodo pendiente se saltó a mano con la
+         * válvula de escape (R10). El nodo queda en `saltados[]`, no en
+         * `resueltos[]`. Método default; MainActivity lo implementa para
+         * actualizar la línea de ruta.
+         */
+        default void onRouteNodeSkipped(int nodeIndex) {
+        }
+
+        /**
+         * Spec 019, slice 1: un paso real consumió una dirección del
+         * camino (M3). Método default para que los implementadores
+         * existentes sigan compilando; MainActivity lo implementa
+         * pulsando esa dirección en el D-Pad (un paso = una casilla).
+         * El camino es un productor más de dirección, no un segundo
+         * escritor: sigue habiendo un solo updateJoypad().
+         */
+        default void onPathDirection(Pathfinder.Direction direction) {
+        }
+    }
+
+    /**
+     * Estado generico del emulador (spec 016, slice 3). Los valores coinciden
+     * con el enum nativo de la PPU (BOOT=0, INTRO=1, MAP=2, BATTLE=3,
+     * MENU=4, PAUSE=5); -1 o desconocido se mapea a BOOT (aun no arrancado).
+     */
+    public enum EmulatorState {
+        BOOT, INTRO, MAP, BATTLE, MENU, PAUSE;
+
+        public static EmulatorState fromInt(int value) {
+            switch (value) {
+                case 1: return INTRO;
+                case 2: return MAP;
+                case 3: return BATTLE;
+                case 4: return MENU;
+                case 5: return PAUSE;
+                default: return BOOT;
+            }
+        }
     }
 
     public GameEngine(Context context) {
@@ -150,6 +259,16 @@ public class GameEngine {
     private android.media.AudioTrack audioTrack = null;
     private Thread audioThread = null;
     private volatile boolean audioRunning = false;
+    // Contadores del camino de audio (spec 020 slice 2, D-AUD-1/2/3).
+    private final AudioStats audioStats = new AudioStats();
+
+    /**
+     * Línea de audio para el log PUMP012 de MainActivity: FPS real de la
+     * emu y underruns juntos en una sola línea de diagnóstico.
+     */
+    public String getAudioStatsLine() {
+        return audioStats.format();
+    }
 
     private synchronized void startAudioThread() {
         if (audioRunning) return;
@@ -157,13 +276,22 @@ public class GameEngine {
         audioThread = new Thread(new Runnable() {
             @Override
             public void run() {
+                // D-AUD-1: prioridad de audio para que el hilo no lo
+                // desplace el trabajo de UI ni el de la bomba de frames.
+                android.os.Process.setThreadPriority(
+                        android.os.Process.THREAD_PRIORITY_AUDIO);
                 try {
                     int sampleRate = 44100;
                     int minBufSize = android.media.AudioTrack.getMinBufferSize(
                             sampleRate,
                             android.media.AudioFormat.CHANNEL_OUT_STEREO,
                             android.media.AudioFormat.ENCODING_PCM_16BIT);
-                    int bufSize = Math.max(minBufSize, 4096 * 2);
+                    // D-AUD-1: 4x el mínimo, suelo 32 KB (8192 frames
+                    // estéreo ≈ 186 ms). Antes: max(mínimo, 8192 B) ≈
+                    // 46 ms; un stall de la emu de ~140 ms (anillo APU
+                    // 93 ms + AudioTrack 46 ms) vaciaba todo y sonaba
+                    // un corte. Ahora el colchón aguanta ~370 ms.
+                    int bufSize = Math.max(minBufSize * 4, 32768);
                     audioTrack = new android.media.AudioTrack(
                             android.media.AudioManager.STREAM_MUSIC,
                             sampleRate,
@@ -180,9 +308,29 @@ public class GameEngine {
                         }
                         int count = emulatorBridge.readAudioSamples(sampleBuffer);
                         if (count > 0 && audioTrack != null) {
-                            audioTrack.write(sampleBuffer, 0, count);
+                            // D-AUD-3: el retorno de write() ya no se
+                            // ignora; un error negativo se cuenta y se
+                            // loguea en vez de pasar desapercibido.
+                            int written = audioTrack.write(sampleBuffer, 0, count);
+                            if (written < 0) {
+                                audioStats.noteWriteError();
+                                Log.w(TAG, "AUD012 write() error=" + written);
+                            } else {
+                                audioStats.noteWritten(written);
+                            }
+                            audioStats.noteUnderrunTotal(audioTrack.getUnderrunCount());
+                            audioStats.noteDroppedTotal(
+                                    emulatorBridge.getAudioDroppedSamples());
                         } else {
-                            try { Thread.sleep(5); } catch (InterruptedException ignored) {}
+                            // Sin muestras: el anillo de la APU está
+                            // vacío (la emu va corta). Dormir 2 ms, no
+                            // 5 ms a ciegas: con el colchón nuevo el
+                            // reintento llega antes de que se note.
+                            try { Thread.sleep(2); } catch (InterruptedException ignored) {}
+                        }
+                        if (audioStats.shouldLog(
+                                android.os.SystemClock.elapsedRealtime())) {
+                            Log.i(TAG, "AUD012 " + audioStats.format());
                         }
                     }
                 } catch (Throwable t) {
@@ -204,8 +352,21 @@ public class GameEngine {
     private synchronized void stopAudioThread() {
         audioRunning = false;
         if (audioThread != null) {
-            audioThread.interrupt();
+            Thread t = audioThread;
             audioThread = null;
+            t.interrupt();
+            // D-AUD-3: esperar a que el hilo suelte el AudioTrack antes
+            // de darlo por parado. Antes se ponía a null sin join y
+            // resume() podía arrancar un segundo hilo (y un segundo
+            // AudioTrack) mientras el viejo aún se usaba.
+            try {
+                t.join(2000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            if (t.isAlive()) {
+                Log.w(TAG, "AUD012 el hilo de audio no terminó en 2 s");
+            }
         }
     }
 
@@ -265,6 +426,17 @@ public class GameEngine {
         // textura PPU pulsaba contra el refresco GL (titileo azul).
         emulationPipeline.getCpu().stepFrame();
 
+        // Spec 016, slice 3: sondear el estado del emulador una vez por frame.
+        checkEmulatorState();
+
+        // Spec 009, slice 3: intento de encuentro por paso real (solo en
+        // el hilo de emulacion).
+        maybeTryWildEncounter();
+
+        // Spec 004, slice 4: avance monotónico (R5, R6, R8) sobre la
+        // doble validación del slice 3.
+        maybeAdvanceRoute();
+
         // Actualizar clima periÃƒÂ³dicamente
         updateWeather();
 
@@ -276,18 +448,387 @@ public class GameEngine {
         geofenceManager.updatePlayerLocation(playerLoc, eventFlags);
     }
 
+    /**
+     * Spec 016, slice 3: sondea el estado del emulador una vez por frame y
+     * avisa al listener solo cuando cambia. Corre en el hilo de emulacion;
+     * la notificacion se publica en el hilo principal porque la UI
+     * (applyViewMode) no es segura fuera de el.
+     */
+    private void checkEmulatorState() {
+        if (emulatorBridge == null) return;
+        final EmulatorState next = EmulatorState.fromInt(emulatorBridge.getEmulatorState());
+        if (next == currentState) return;
+        currentState = next;
+        if (listener != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onEmulatorStateChanged(next);
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Spec 004, slice 4: avance monotónico (R5, R6, R8) sobre la doble
+     * validación del slice 3 (R3).
+     * <p>
+     * En cada fix GPS nuevo (LocationService, 5 s / 5 m) toma un snapshot
+     * de la posición ROM en el frame en curso (tras stepFrame, es decir,
+     * en VBlank) y deja que {@link RouteProgress#evaluate} mueva
+     * {@code posicion} y {@code resueltos[]} según las tres señales. No
+     * escribe en el juego ni toca eventFlags ni SaveManager: solo el
+     * progreso de la ruta, que se persiste en su archivo cuando cambia.
+     * <p>
+     * El snapshot NO se toma cada frame: `getCurrentMap()` loguea en
+     * nativo en cada llamada (009-B2) y a 60 fps saturaría el log. La
+     * comparación es por fix, así que el snapshot se toma en el frame en
+     * que se procesa cada fix; la posición ROM entre fixes no se necesita.
+     * El fix es el REAL (`getRealLocation()`), nunca el simulado de Modo
+     * Sofá (`getCurrentCoordinates()`). No corre en pausa: `update()`
+     * retorna antes si el motor está pausado (p. ej. más de 7 km/h), así
+     * que cruzar un nodo en vehículo no avanza `posicion` (criterio 6).
+     */
+    private void maybeAdvanceRoute() {
+        if (routeProgress == null) return;
+        if (routeProgress.isFinished()) return;
+        if (controlModeManager == null || emulatorBridge == null) return;
+        int fixCount = controlModeManager.getRealFixCount();
+        if (fixCount == lastEvaluatedFixCount) return; // sin fix nuevo
+        lastEvaluatedFixCount = fixCount;
+
+        double[] real = controlModeManager.getRealLocation();
+        RouteValidator.RomSnapshot cur =
+                RouteValidator.RomSnapshot.fromCurrentMap(emulatorBridge.getCurrentMap());
+        RouteProgress.Outcome outcome = routeProgress.evaluate(
+                lastRomSnapshot, cur,
+                new RouteValidator.GpsFix(real[0], real[1],
+                        controlModeManager.getRealAccuracyM()));
+        lastRomSnapshot = cur;
+        lastValidation = outcome.validation;
+        if (outcome.validation != null) {
+            Log.i(TAG, outcome.validation.formatLog(outcome.evaluatedNodeIndex));
+        }
+
+        // Spec 004, slice 5: acción automática de ruta (R9). Si el nodo
+        // evaluado está dentro de su radio, enter/talk se disparan solos
+        // (auto-A) y use/battle/wait pasan a Modo Sofá. Se avisa en cada
+        // fix con llegada; MainActivity desduplica (una secuencia / un
+        // aviso por nodo y ruta). También se avisa cuando el nodo acaba
+        // de resolverse: la resolución no abre la puerta en el juego.
+        if (outcome.validation != null && outcome.validation.arrival
+                && !routeProgress.isFinished() && outcome.evaluatedNodeIndex >= 0) {
+            RouteNode node = routeProgress.route.nodes.get(outcome.evaluatedNodeIndex);
+            if (RouteAutoAction.kindFor(node.action) != RouteAutoAction.Kind.NONE
+                    && listener != null) {
+                final int nodeIndex = node.index;
+                final RouteNode.Action action = node.action;
+                final float bearing = (float) RouteAutoAction.bearingDeg(
+                        real[0], real[1], node.lat, node.lon);
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (listener != null) {
+                            listener.onRouteNodeAction(nodeIndex, action, bearing);
+                        }
+                    }
+                });
+            }
+        }
+
+        if (!outcome.changed) return;
+        Log.i(TAG, outcome.formatLog());
+        if (routeProgressFile != null) {
+            try {
+                routeProgress.save(routeProgressFile);
+            } catch (java.io.IOException e) {
+                Log.w(TAG, "No se pudo guardar el progreso de la ruta", e);
+            }
+        }
+        if (outcome.resolvedIndex >= 0 && listener != null) {
+            final int resolvedIndex = outcome.resolvedIndex;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onRouteNodeResolved(resolvedIndex);
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Spec 004, slice 4: ruta activa + progreso (posicion/resueltos[]).
+     * La pone MainActivity al generar/importar la ruta y al cargar la ROM
+     * con ruta guardada; null desactiva el avance. Carga el progreso
+     * guardado de {@code filesDir/routes/progress_<rom_key>.json} si
+     * existe y es válido; si no existe, o es inválido, empieza en 0 (el
+     * archivo corrupto se avisa en log y se sobrescribe al primer cambio,
+     * nunca se aplica a medias).
+     */
+    public void setRoute(Route route) {
+        if (route == null) {
+            routeProgress = null;
+            routeProgressFile = null;
+            lastRomSnapshot = null;
+            lastEvaluatedFixCount = -1;
+            lastValidation = null;
+            return;
+        }
+        java.io.File dir = new java.io.File(context.getFilesDir(), "routes");
+        routeProgressFile = RouteProgress.fileFor(dir, route.romKey);
+        RouteProgress loaded = null;
+        try {
+            loaded = RouteProgress.load(routeProgressFile, route);
+        } catch (RouteFormatException | java.io.IOException e) {
+            Log.w(TAG, "Progreso guardado inválido, se empieza en 0: " + e.getMessage());
+        }
+        routeProgress = (loaded != null) ? loaded : new RouteProgress(route);
+        lastRomSnapshot = null;
+        lastEvaluatedFixCount = -1;
+        lastValidation = null;
+        Log.i(TAG, "Ruta activa: " + route.romKey + " · " + route.nodes.size()
+                + " nodos · " + routeProgress.toString());
+    }
+
+    /** Spec 004, slice 4: progreso de la ruta activa, o null si no hay. */
+    public RouteProgress getRouteProgress() {
+        return routeProgress;
+    }
+
+    /**
+     * Spec 004, slice 6b: válvula de escape (R10). Salta a mano un nodo
+     * pendiente de la ruta activa y persiste el progreso
+     * ({@code progress_<rom_key>.json}) si el salto se aplicó; el
+     * listener recibe {@code onRouteNodeSkipped} en el hilo principal.
+     * La confirmación la pone el llamador (MainActivity): aquí solo se
+     * decide, se registra y se guarda.
+     */
+    public RouteProgress.SkipOutcome skipRouteNode(int index) {
+        if (routeProgress == null) {
+            return RouteProgress.SkipOutcome.rejected("sin ruta activa");
+        }
+        RouteProgress.SkipOutcome outcome = routeProgress.skip(index);
+        if (!outcome.isOk()) return outcome;
+        Log.i(TAG, outcome.formatLog());
+        if (routeProgressFile != null) {
+            try {
+                routeProgress.save(routeProgressFile);
+            } catch (java.io.IOException e) {
+                Log.w(TAG, "No se pudo guardar el progreso de la ruta", e);
+            }
+        }
+        if (listener != null) {
+            final int skippedIndex = outcome.skippedIndex;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onRouteNodeSkipped(skippedIndex);
+                    }
+                }
+            });
+        }
+        return outcome;
+    }
+
+    /** Spec 004, slice 3: última validación R3, o null si aún no hay. */
+    public RouteValidator.Validation getLastRouteValidation() {
+        return lastValidation;
+    }
+
+    /** Estado actual del emulador (spec 016, slice 3). */
+    public EmulatorState getCurrentEmulatorState() {
+        return currentState;
+    }
+
     private final java.util.Random random = new java.util.Random();
     private int lastEvaluatedStep = 0;
 
     /**
-     * InyecciÃƒÂ³n de Spawns por Paso Real (Spec 009 Slice 3).
-     * Dispara la probabilidad de encuentro usando las tablas de la ROM
-     * asociadas al mapa actual. Solo en Modo GPS Real.
+     * Spec 019, slice 1: fija el destino del camino (casilla del mapa
+     * actual) y calcula el camino con el Pathfinder. El destino lo elige
+     * el jugador (M5); por defecto, el siguiente nodo cuando la 005
+     * declare destinos reales. Sin rejilla validada no hay camino (M4).
+     * La casilla del jugador es la que devuelve getCurrentMap() (y,x).
+     * PROVISIONAL: si el volcado 005 muestra que 0xDCB7/0xDCB8 son
+     * bloques (4x4 casillas) y no casillas, el origen se convierte aquí
+     * (bloque*4+2) en una sola línea.
+     *
+     * @return true si hay camino activo al destino.
+     */
+    public boolean setPathDestination(int tileX, int tileY) {
+        if (emulatorBridge == null) return false;
+        int[] map = emulatorBridge.getCurrentMap();
+        if (map == null || map.length < 4) return false;
+        CollisionGrid grid = emulatorBridge.getCollisionGrid(map[0], map[1]);
+        if (grid == null) {
+            Log.i(TAG, "019 sin rejilla de colisión para " + map[0] + "/" + map[1]
+                    + " (M4: sin camino)");
+            return false;
+        }
+        java.util.List<Pathfinder.Direction> path = Pathfinder.findPath(
+                grid, map[3], map[2], tileX, tileY);
+        if (path.isEmpty()) {
+            Log.i(TAG, "019 sin camino de (" + map[3] + "," + map[2]
+                    + ") a (" + tileX + "," + tileY + ") (M4)");
+            return false;
+        }
+        synchronized (pathLock) {
+            pathFollower = new PathFollower(grid, path, map[3], map[2], tileX, tileY);
+        }
+        Log.i(TAG, "019 camino activo: " + path.size() + " pasos a ("
+                + tileX + "," + tileY + ") en " + map[0] + "/" + map[1]);
+        return true;
+    }
+
+    /** Spec 019, slice 1: limpia el camino activo, si lo hay. */
+    public void clearPath() {
+        synchronized (pathLock) {
+            pathFollower = null;
+        }
+    }
+
+    /** Spec 019, slice 1: true si hay un camino activo sin terminar. */
+    public boolean hasActivePath() {
+        PathFollower follower = pathFollower;
+        return follower != null && !follower.isFinished();
+    }
+
+    /**
+     * Disparo fiel por paso real (spec 009, slice 3).
+     *
+     * Se llama desde el podometro (MainActivity, solo GPS_REAL y
+     * velocidad humana < 7 km/h). Aqui solo se decide y se encola: la
+     * llamada controlada a la CPU del juego corre en el hilo de
+     * emulacion (update -> maybeTryWildEncounter), nunca en el hilo
+     * del sensor. La puerta (WildEncounterGate) exige estado MAP de la
+     * spec 016, tabla en el mapa actual y fuera de tregua; la tirada,
+     * la especie y el nivel los decide la rutina del propio juego.
+     *
+     * @return true si se encolo un intento de encuentro.
      */
     public boolean onRealStep(int stepCount) {
-        // TODO (Slice 3 reescrito): reimplementar sobre API genérica de estados del emulador.
-        // Por ahora no dispara encuentros; espera a la arquitectura base genérica (Spec 016).
-        return false;
+        if (stepCount == lastEvaluatedStep) return false; // sin paso nuevo
+        if (stepCount < lastEvaluatedStep) {
+            // El podometro se reinicio (reboot del sensor): no perder pasos.
+            Log.i(TAG, "Podometro reiniciado: " + lastEvaluatedStep
+                    + " -> " + stepCount);
+        }
+        lastEvaluatedStep = stepCount;
+        if (!isRunning || isPaused) return false;
+        if (emulatorBridge == null) return false;
+        if (controlModeManager != null
+                && controlModeManager.getCurrentMode()
+                        != ControlModeManager.ControlMode.GPS_REAL) {
+            return false; // RF-04: solo en GPS_REAL, nunca en SOFA.
+        }
+        int[] map = emulatorBridge.getCurrentMap();
+        if (map == null || map.length < 4) return false;
+        WildEncounterGate.Decision decision = WildEncounterGate.decide(
+                currentState == EmulatorState.MAP,
+                emulatorBridge.getWildTable(map[0], map[1]) != null,
+                saveManager != null && saveManager.isInTruce());
+        if (decision == WildEncounterGate.Decision.ALLOW) {
+            pendingWildEncounter = true;
+        }
+        // Spec 019, slice 1: un paso real = una dirección del camino (M3).
+        // El camino avanza aunque la puerta de encuentro diga que no: el
+        // sprite camina igual; solo el encuentro se encola o no.
+        consumePathStep(map);
+        return decision == WildEncounterGate.Decision.ALLOW;
+    }
+
+    /**
+     * Spec 019, slice 1: consume una dirección del camino por paso real
+     * (M3) y la entrega al listener en el hilo principal, que la inyecta
+     * en el D-Pad (MainActivity.onPathDirection). Sin camino no hay avance
+     * por GPS: el sprite espera. Si el mapa cambió, el camino muere
+     * (recálculo al cambiar de mapa, §3.4).
+     */
+    private void consumePathStep(int[] map) {
+        Pathfinder.Direction direction;
+        synchronized (pathLock) {
+            if (pathFollower == null) return;
+            if (pathFollower.isStaleForMap(map[0], map[1])) {
+                Log.i(TAG, "019 camino obsoleto por cambio de mapa "
+                        + map[0] + "/" + map[1] + ", se limpia");
+                pathFollower = null;
+                return;
+            }
+            pathFollower.noteRomPosition(map[3], map[2], System.currentTimeMillis());
+            direction = pathFollower.consumeStep();
+            if (direction == null && pathFollower.isFinished()) {
+                Log.i(TAG, "019 destino alcanzado ("
+                        + pathFollower.destX() + "," + pathFollower.destY() + ")");
+                pathFollower = null;
+            }
+        }
+        if (direction != null && listener != null) {
+            final Pathfinder.Direction dir = direction;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onPathDirection(dir);
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Spec 009, slice 3: consume la peticion de encuentro encolada por
+     * onRealStep en el hilo de emulacion, el unico que puede avanzar la
+     * CPU del juego. La llamada controlada corre aqui; si el juego
+     * prepara un encuentro, se inicia la tregua de 180 s y se avisa al
+     * listener en el hilo principal.
+     */
+    private void maybeTryWildEncounter() {
+        if (!pendingWildEncounter) return;
+        pendingWildEncounter = false;
+        if (emulatorBridge == null) return;
+        // La puerta se revalida aqui: el estado pudo cambiar entre el
+        // paso y este frame (p. ej. entro en batalla por otro camino).
+        if (currentState != EmulatorState.MAP) return;
+        if (saveManager != null && saveManager.isInTruce()) return;
+        int[] result = emulatorBridge.tryWildEncounter();
+        if (result == null || result.length < 5) return;
+        int status = result[0];
+        if (status == EmulatorBridge.WILD_STATUS_BATTLE_NOT_STARTED) {
+            Log.i(TAG, "B2 encuentro preparado pero la batalla no arranco "
+                    + "(rutina de arranque pendiente)");
+            return;
+        }
+        if (status != EmulatorBridge.WILD_STATUS_ENCOUNTER) {
+            if (status < 0) {
+                Log.i(TAG, "B2 intento de encuentro fallido: status " + status);
+            }
+            return;
+        }
+        // Encuentro real del juego: tregua de 180 s + aviso a la UI.
+        if (saveManager != null) {
+            saveManager.startTruce();
+        }
+        final int species = result[3];
+        final int level = result[4];
+        final int mapGroup = result[1];
+        final int mapNumber = result[2];
+        Log.i(TAG, "B2 encuentro por paso real: #" + species + " Nv " + level
+                + " mapa " + mapGroup + "/" + mapNumber);
+        if (listener != null) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onWildEncounter(species, level, mapGroup, mapNumber);
+                    }
+                }
+            });
+        }
     }
 
     /**
