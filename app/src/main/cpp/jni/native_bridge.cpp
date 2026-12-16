@@ -3,6 +3,8 @@
 #include "core/cpu.h"
 #include "core/mmu.h"
 #include "core/ppu.h"
+#include "core/save_state.h"
+#include <vector>
 #include "core/wild_table.h"
 #include "core/wild_routine.h"
 #include "core/collision.h"
@@ -129,6 +131,74 @@ Java_com_gpsquest96_emulator_EmulatorBridge_nativeOpenRom(
     }
 
     return success ? 0 : -3;
+}
+
+
+// Save state (encargo calle 12 dic): cabecera magic+versión+game code;
+// un estado de otra ROM o corrupto se rechaza entero, nunca a medias.
+static const char kSaveStateMagic[8] = {'G','P','S','Q','9','6','S','S'};
+static const uint32_t kSaveStateVersion = 1;
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_gpsquest96_emulator_EmulatorBridge_nativeSaveState(
+        JNIEnv* env, jobject /* thiz */) {
+    if (!g_cpu || !g_mmu || !g_ppu || !g_romLoader.isOpen()) return nullptr;
+    gpsquest96::RomHeader header;
+    if (!g_romLoader.readHeader(header)) return nullptr;
+    std::vector<uint8_t> out;
+    out.insert(out.end(), kSaveStateMagic, kSaveStateMagic + 8);
+    gpsquest96::ssWriteU32(out, kSaveStateVersion);
+    out.insert(out.end(), header.gameCode, header.gameCode + 4);
+    g_cpu->saveState(out);
+    g_mmu->saveState(out);
+    g_ppu->saveState(out);
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(out.size()));
+    if (!arr) return nullptr;
+    env->SetByteArrayRegion(arr, 0, static_cast<jsize>(out.size()),
+                            reinterpret_cast<const jbyte*>(out.data()));
+    return arr;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_gpsquest96_emulator_EmulatorBridge_nativeLoadState(
+        JNIEnv* env, jobject /* thiz */, jbyteArray state) {
+    if (!g_cpu || !g_mmu || !g_ppu || !state || !g_romLoader.isOpen())
+        return JNI_FALSE;
+    jsize len = env->GetArrayLength(state);
+    if (len < 16) return JNI_FALSE;
+    std::vector<uint8_t> buf(static_cast<size_t>(len));
+    env->GetByteArrayRegion(state, 0, len,
+                            reinterpret_cast<jbyte*>(buf.data()));
+    if (std::memcmp(buf.data(), kSaveStateMagic, 8) != 0) return JNI_FALSE;
+    size_t off = 8;
+    uint32_t version = 0;
+    if (!gpsquest96::ssReadU32(buf.data(), buf.size(), off, version)
+        || version != kSaveStateVersion) return JNI_FALSE;
+    gpsquest96::RomHeader header;
+    if (!g_romLoader.readHeader(header)) return JNI_FALSE;
+    if (std::memcmp(buf.data() + off, header.gameCode, 4) != 0)
+        return JNI_FALSE;
+    off += 4;
+    // Validación en objetos scratch (las clases vivas tienen atómicos y
+    // no se copian): si algo falla, la máquina viva no se toca. Solo un
+    // estado completo y válido se aplica, y la segunda pasada no puede
+    // fallar porque valida los mismos bytes.
+    {
+        gpsquest96::Cpu cpuScratch;
+        gpsquest96::Mmu mmuScratch;
+        gpsquest96::Ppu ppuScratch;
+        size_t checkOff = off;
+        if (!cpuScratch.loadState(buf.data(), buf.size(), checkOff)
+            || !mmuScratch.loadState(buf.data(), buf.size(), checkOff)
+            || !ppuScratch.loadState(buf.data(), buf.size(), checkOff))
+            return JNI_FALSE;
+    }
+    if (!g_cpu->loadState(buf.data(), buf.size(), off)
+        || !g_mmu->loadState(buf.data(), buf.size(), off)
+        || !g_ppu->loadState(buf.data(), buf.size(), off))
+        return JNI_FALSE;
+    LOGI("Save state cargado (%d bytes)", static_cast<int>(len));
+    return JNI_TRUE;
 }
 
 JNIEXPORT jstring JNICALL

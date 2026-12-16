@@ -48,6 +48,10 @@ public:
         return (off < sram_.size()) ? sram_[off] : 0xFF;
     }
 
+    // Save state (encargo calle 12 dic).
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size, size_t& off);
+
 private:
     RomLoader* loader_;
     Kind kind_;

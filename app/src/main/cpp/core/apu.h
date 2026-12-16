@@ -54,6 +54,10 @@ public:
         return droppedSamples_.load(std::memory_order_relaxed);
     }
 
+    // Save state (encargo calle 12 dic).
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size, size_t& off);
+
 private:
     // Registros E/S APU (0xFF10..0xFF3F)
     uint8_t regs_[0x30];

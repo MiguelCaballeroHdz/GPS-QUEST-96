@@ -1,4 +1,5 @@
 #include "core/apu.h"
+#include "core/save_state.h"
 #include <algorithm>
 #include <cmath>
 
@@ -413,6 +414,73 @@ void Apu::write(uint16_t address, uint8_t value) {
             }
             break;
     }
+}
+
+
+void Apu::saveState(std::vector<uint8_t>& out) const {
+    ssWriteBytes(out, regs_, 0x30);
+    ssWriteBytes(out, waveRam_, 16);
+    ssWriteBool(out, apuEnabled_); ssWriteU8(out, nr50_); ssWriteU8(out, nr51_);
+    ssWriteBool(out, ch1Enabled_); ssWriteI32(out, ch1Timer_);
+    ssWriteI32(out, ch1DutyPos_); ssWriteI32(out, ch1LengthTimer_);
+    ssWriteI32(out, ch1Volume_); ssWriteI32(out, ch1EnvelopeTimer_);
+    ssWriteI32(out, ch1Frequency_); ssWriteI32(out, ch1SweepTimer_);
+    ssWriteI32(out, ch1SweepFreq_); ssWriteBool(out, ch1SweepEnabled_);
+    ssWriteBool(out, ch2Enabled_); ssWriteI32(out, ch2Timer_);
+    ssWriteI32(out, ch2DutyPos_); ssWriteI32(out, ch2LengthTimer_);
+    ssWriteI32(out, ch2Volume_); ssWriteI32(out, ch2EnvelopeTimer_);
+    ssWriteI32(out, ch2Frequency_);
+    ssWriteBool(out, ch3Enabled_); ssWriteI32(out, ch3Timer_);
+    ssWriteI32(out, ch3SampleIdx_); ssWriteI32(out, ch3LengthTimer_);
+    ssWriteI32(out, ch3VolumeShift_); ssWriteI32(out, ch3Frequency_);
+    ssWriteBool(out, ch4Enabled_); ssWriteI32(out, ch4Timer_);
+    ssWriteU16(out, ch4Lfsr_); ssWriteI32(out, ch4LengthTimer_);
+    ssWriteI32(out, ch4Volume_); ssWriteI32(out, ch4EnvelopeTimer_);
+    ssWriteI32(out, frameSequencerCycle_); ssWriteI32(out, frameSequencerStep_);
+    ssWriteDoubleBits(out, sampleCycleAccumulator_);
+    // El anillo PCM no se guarda: al cargar se reinicia vacío (documentado).
+}
+
+bool Apu::loadState(const uint8_t* data, size_t size, size_t& off) {
+    if (!ssReadBytes(data, size, off, regs_, 0x30)
+        || !ssReadBytes(data, size, off, waveRam_, 16)
+        || !ssReadBool(data, size, off, apuEnabled_)
+        || !ssReadU8(data, size, off, nr50_) || !ssReadU8(data, size, off, nr51_)
+        || !ssReadBool(data, size, off, ch1Enabled_)
+        || !ssReadI32(data, size, off, ch1Timer_)
+        || !ssReadI32(data, size, off, ch1DutyPos_)
+        || !ssReadI32(data, size, off, ch1LengthTimer_)
+        || !ssReadI32(data, size, off, ch1Volume_)
+        || !ssReadI32(data, size, off, ch1EnvelopeTimer_)
+        || !ssReadI32(data, size, off, ch1Frequency_)
+        || !ssReadI32(data, size, off, ch1SweepTimer_)
+        || !ssReadI32(data, size, off, ch1SweepFreq_)
+        || !ssReadBool(data, size, off, ch1SweepEnabled_)
+        || !ssReadBool(data, size, off, ch2Enabled_)
+        || !ssReadI32(data, size, off, ch2Timer_)
+        || !ssReadI32(data, size, off, ch2DutyPos_)
+        || !ssReadI32(data, size, off, ch2LengthTimer_)
+        || !ssReadI32(data, size, off, ch2Volume_)
+        || !ssReadI32(data, size, off, ch2EnvelopeTimer_)
+        || !ssReadI32(data, size, off, ch2Frequency_)
+        || !ssReadBool(data, size, off, ch3Enabled_)
+        || !ssReadI32(data, size, off, ch3Timer_)
+        || !ssReadI32(data, size, off, ch3SampleIdx_)
+        || !ssReadI32(data, size, off, ch3LengthTimer_)
+        || !ssReadI32(data, size, off, ch3VolumeShift_)
+        || !ssReadI32(data, size, off, ch3Frequency_)
+        || !ssReadBool(data, size, off, ch4Enabled_)
+        || !ssReadI32(data, size, off, ch4Timer_)
+        || !ssReadU16(data, size, off, ch4Lfsr_)
+        || !ssReadI32(data, size, off, ch4LengthTimer_)
+        || !ssReadI32(data, size, off, ch4Volume_)
+        || !ssReadI32(data, size, off, ch4EnvelopeTimer_)
+        || !ssReadI32(data, size, off, frameSequencerCycle_)
+        || !ssReadI32(data, size, off, frameSequencerStep_)
+        || !ssReadDoubleBits(data, size, off, sampleCycleAccumulator_))
+        return false;
+    sampleReadIdx_.store(0); sampleWriteIdx_.store(0);
+    return true;
 }
 
 } // namespace gpsquest96

@@ -1,4 +1,5 @@
 #include "core/mmu.h"
+#include "core/save_state.h"
 #include "core/rom_loader.h"
 
 #include <android/log.h>
@@ -511,6 +512,62 @@ void Mmu::updateTimers(int cycles) {
         if (prev && !timerSignal()) incrementTima();
     }
     ioRegisters_[0x04] = static_cast<uint8_t>(sysCounter_ >> 8);
+}
+
+
+void Mmu::saveState(std::vector<uint8_t>& out) const {
+    ssWriteBytes(out, vram_, sizeof(vram_));
+    ssWriteBytes(out, ram_, sizeof(ram_));
+    ssWriteBytes(out, ioRegisters_, sizeof(ioRegisters_));
+    ssWriteBytes(out, hram_, sizeof(hram_));
+    ssWriteU8(out, interruptEnable_); ssWriteU8(out, interruptFlags_);
+    ssWriteBytes(out, oam_, sizeof(oam_));
+    ssWriteU8(out, joypad_);
+    ssWriteBool(out, serialActive_); ssWriteI32(out, serialCycles_);
+    ssWriteBool(out, cgbMode_); ssWriteBool(out, doubleSpeed_);
+    ssWriteBool(out, speedSwitchArmed_);
+    ssWriteU8(out, vbk_); ssWriteU8(out, svbk_);
+    ssWriteBytes(out, bgPaletteRam_, 64); ssWriteBytes(out, objPaletteRam_, 64);
+    ssWriteU8(out, bcps_); ssWriteU8(out, ocps_);
+    ssWriteU8(out, hdmaSrcHi_); ssWriteU8(out, hdmaSrcLo_);
+    ssWriteU8(out, hdmaDstHi_); ssWriteU8(out, hdmaDstLo_);
+    ssWriteU8(out, hdmaRemaining_);
+    ssWriteU16(out, hdmaSrc_); ssWriteU16(out, hdmaDst_);
+    ssWriteU8(out, opri_); ssWriteU16(out, sysCounter_);
+    mbc_.saveState(out);
+    apu_.saveState(out);
+}
+
+bool Mmu::loadState(const uint8_t* data, size_t size, size_t& off) {
+    if (!ssReadBytes(data, size, off, vram_, sizeof(vram_))
+        || !ssReadBytes(data, size, off, ram_, sizeof(ram_))
+        || !ssReadBytes(data, size, off, ioRegisters_, sizeof(ioRegisters_))
+        || !ssReadBytes(data, size, off, hram_, sizeof(hram_))
+        || !ssReadU8(data, size, off, interruptEnable_)
+        || !ssReadU8(data, size, off, interruptFlags_)
+        || !ssReadBytes(data, size, off, oam_, sizeof(oam_))
+        || !ssReadU8(data, size, off, joypad_)
+        || !ssReadBool(data, size, off, serialActive_)
+        || !ssReadI32(data, size, off, serialCycles_)
+        || !ssReadBool(data, size, off, cgbMode_)
+        || !ssReadBool(data, size, off, doubleSpeed_)
+        || !ssReadBool(data, size, off, speedSwitchArmed_)
+        || !ssReadU8(data, size, off, vbk_)
+        || !ssReadU8(data, size, off, svbk_)
+        || !ssReadBytes(data, size, off, bgPaletteRam_, 64)
+        || !ssReadBytes(data, size, off, objPaletteRam_, 64)
+        || !ssReadU8(data, size, off, bcps_)
+        || !ssReadU8(data, size, off, ocps_)
+        || !ssReadU8(data, size, off, hdmaSrcHi_)
+        || !ssReadU8(data, size, off, hdmaSrcLo_)
+        || !ssReadU8(data, size, off, hdmaDstHi_)
+        || !ssReadU8(data, size, off, hdmaDstLo_)
+        || !ssReadU8(data, size, off, hdmaRemaining_)
+        || !ssReadU16(data, size, off, hdmaSrc_)
+        || !ssReadU16(data, size, off, hdmaDst_)
+        || !ssReadU8(data, size, off, opri_)
+        || !ssReadU16(data, size, off, sysCounter_)) return false;
+    return mbc_.loadState(data, size, off) && apu_.loadState(data, size, off);
 }
 
 } // namespace gpsquest96
