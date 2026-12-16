@@ -1,4 +1,3 @@
-# MAPA — GPS Quest '96
 
 ## Qué es
 
@@ -38,32 +37,18 @@ siempre (decisión 2026-11-10).
   "Espera, camina tranquilo". Gate POCO criterio 10 pendiente.
 - Rama `perf/osm-cache-100m` preparada, **no instalada** (instalar encima
   del gate y medir bordes a 100 m después del gate de calle).
-- Slice 4 contrato de modo blindado + auditoría de checkpoints hecho en
-  host: rama `019-slice-4-modo-blindado` sobre la del slice 3 (PR de esta
-  rama, en la fila tras #14, #15 y #16). Modo emulador manual blindado
-  (M10) y checkpoints que no se anuncian hasta estar en disco, con
-  reintento si guardar falla (M1/M2). Host verde (ver reporte
-  2026-12-11). Gates POCO criterios 4, 7 y 11 pendientes.
 - `map_id = grupo * 256 + mapa` es **provisional**: nunca presentarlo como
   verificado.
 
 ## Siguiente paso
 
-Revisar y fusionar la cadena de la spec 019 (#14 → #15 → #16 → PR del
-slice 4) y correr los gates POCO pendientes (criterios 6, 8, 9, 10 y
-11; criterio 4 matando el proceso y criterio 7 retrocediendo). Con la
-019 cerrada, lo siguiente del plan es la 005 (bloqueada por el volcado
-POCO), la 008/007 y el RTC MBC3, en el orden que decida Miguel.
+Spec 019 **slice 4**: contrato de modo blindado + checkpoints.
 
 ## Pendientes de Miguel
 
 - Revisar y fusionar PRs (#14, #15, #16; también merges #8 → #9 → #11 → #12).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
-- Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
-  auto que vuelve al mapa), criterio 4 (matar el proceso y reabrir
-  restaura checkpoints) y criterio 7 (retroceder baja `posicion` sin
-  tocar `resueltos[]`). Build en PC de la rama del slice 4.
 - Borrar la rama vacía `019-slice-3-safemode` (creada por error desde
   main) con un `git push --delete` en su PC.
 - Encuentro GPS real ruta 29 (gate 009 sin verificar).
@@ -125,47 +110,7 @@ Formato de cada reporte:
 - No probado:
 ```
 
-### 2026-12-11 — segundo agente (Takamura)
-- Hecho: spec 019 slice 4 completo en la rama
-  `019-slice-4-modo-blindado` (sobre `019-slice-3-modo-seguro`, PR en la
-  fila tras #14/#15/#16). Contrato de modo (M10): clase pura nueva
-  `ViewModeContract` con dos modos explícitos; el emulador manual
-  elegido en el engrane queda blindado (ningún cambio de estado ni un
-  encuentro cambian la vista; solo el jugador vuelve al mapa y reentra
-  en auto), en auto la batalla abre el emulador y al terminar vuelve al
-  mapa solo, y las transiciones automáticas ya no pisan la elección
-  persistida (antes `applyViewMode` escribía la pref en cada cambio de
-  estado: el manual se revertía solo). La elección persiste en
-  `view_mode_manual` + `view_ppu_full`; sin elección guardada manda
-  auto, porque la pref vieja no es migración fiable (decisión a
-  revisar: quien quiera el blindaje lo elige una vez). Auditoría de
-  checkpoints (M1/M2): un nodo ya no se anuncia resuelto hasta que su
-  checkpoint está en disco; si guardar falla queda pendiente de disco,
-  no se evalúa ningún fix encima y se reintenta en el siguiente fix
-  (también con la ruta terminada y al cambiar de ruta); la
-  restauración al cargar la ruta ya no evalúa fixes anteriores a
-  ella; si el archivo principal falta o está corrupto pero el respaldo
-  `.bak` es válido se restaura el checkpoint anterior en vez de
-  empezar en 0 (decisión a revisar); `updated_at` ahora es la hora de
-  cada escritura. Sin dependencias nuevas, sin tocar `updateJoypad()`
-  ni el joystick.
-- Verificado (y cómo): host Java completo verde con JDK 17
-  (`tools/host-test/run-java.sh`): 881 comprobaciones, 0
-  fallos, con `ModeContractHostTest` nuevo (35
-  comprobaciones: blindaje manual ante todos los estados, transiciones
-  auto, restauración de la elección, matar/reabrir restaura
-  posicion/resueltos/saltados idénticos, corrupto rechazado con
-  motivo, recuperación desde `.bak`). Host C++ verde sin cambios
-  (`tools/host-test/run.sh`). Las clases puras nuevas compilan y corren en la suite; `MainActivity`/`GameEngine` no se compilaron contra android.jar de este lado (sin SDK en la VM), así que su compilación queda para el build en PC.
-- Pendiente: revisión del agente principal y fusión de la cadena
-  #14 → #15 → #16 → PR del slice 4; build en PC; gates POCO criterios
-  4, 7 y 11 (y los anteriores 6, 8, 9 y 10); volcado POCO de la 005.
-- No probado: nada en la PC ni en el POCO de Miguel. En dispositivo no
-  se comprobó que el manual blindado aguante una batalla real ni que
-  el auto vuelva al mapa tras ella (criterio 11), ni matar el proceso
-  de verdad (criterio 4 en calle), ni retroceder físicamente
-  (criterio 7). `assembleDebug` no se corrió de este lado.
-
+(Sin reportes todavía. El primer agente que trabaje aquí deja el suyo.)
 
 ## Notas de revisión
 
@@ -182,4 +127,17 @@ Formato de cada nota:
 - Siguiente encargo:
 ```
 
-(Sin notas todavía.)
+
+### 2026-12-12 — Revisado por: Miguel + agente principal (Saul)
+- Se acepta: slice 4 (PR #17, contrato de modo blindado) queda en la fila de fusión #14→#15→#16→#17. Decisiones de Miguel pendientes en ese PR: sin elección guardada manda modo auto; restauración desde respaldo si el checkpoint se corrompe.
+- A corregir / hallazgos de calle (videos POCO 12 dic, ida y regreso, verificados en frames):
+  1. **Combate en GPS Real sin controles**: no hay cruceta ni joystick en pantalla; no se pueden elegir opciones de combate ni captura. Regla: todo evento que pida input (combate, diálogo, menú del juego) muestra controles automáticamente; el modo solo decide el movimiento en el mapa.
+  2. **CAMBIAR MODO no fuerza Sofá → GPS Real**: etiqueta en "Modo Sofá" ~12 min; "GPS Real" solo al final. El cambio debe ser inmediato y forzable por el usuario.
+  3. **Avatar congelado en el rincón + flash "Modo Seguro: no puedes seguir"**: el Modo Seguro (slice 3) congela al personaje en vez de pausar la ruta. Diagnosticar causa (geovalla Sofá, pausa por velocidad, radio de seguridad) antes de corregir.
+  4. **Pasos: 0 y Clima: --** en ambos videos: el contador no cuenta.
+  5. **Mapa beige por tramos largos**: "respuesta no-JSON de overpass.kumi.systems (4/4), tiles: 379". Caché offline debe cubrir el recorrido; pendiente instalar `perf/osm-cache-100m` tras el gate de calle.
+  6. **Parpadeo mapa ↔ juego** al iniciar cada encuentro.
+  7. **Menús regados** (arriba izquierda y arriba derecha): unificar en un solo menú. La configuración no debe mostrar la ruta completa de la ROM.
+  8. **Save state desde el menú del emulador con reanudación automática** al abrir el juego, sin pasar por la intro cada vez.
+- Lo que SÍ funciona (no romper): dos combates reales completos en GPS Real, encuentro a pantalla completa caminando, guardado real, Modo Sofá con joystick, mapa pergamino con POI.
+- Siguiente encargo (orden): 1) controles automáticos en combate/eventos; 2) CAMBIAR MODO forzable + Modo Seguro que no congele (diagnóstico primero, en el reporte); 3) pasos/clima; 4) caché de mapa; 5) menú unificado + save state con reanudación; 6) transición de encuentro. Rama + PR por cambio lógico, sin afirmar probado lo no probado en PC/POCO. Criterios 6/8/9/10 y volcado 005 siguen pendientes de Miguel.
