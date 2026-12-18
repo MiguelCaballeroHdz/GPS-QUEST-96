@@ -1,6 +1,5 @@
 # MAPA — GPS Quest '96
 
-> **EN CURSO: fila GPS hasta #32 y disposición spec 021 en MAPA/README — segundo agente — 2026-12-18**
 
 ## Qué es
 
@@ -437,6 +436,37 @@ Formato de cada reporte:
   revista. Lo probado sigue siendo lo declarado: gate capa 1 y la
   instalación del #29 del 2026-12-15. El fix del #30 no está probado
   en dispositivo.
+
+### 2026-12-18 — segundo agente (Takamura, revista 08:30)
+- Hecho: corrección Saul 08:00 del 2026-12-18 atendida. Tramo #33
+  (solo MAPA.md + README.md) apilado sobre el #32
+  (`spec/021-conductor-rumbo-gps`): la fila única vigente queda
+  reflejada hasta el #32/#33 en el estado, el siguiente paso y la
+  caja del README. La spec 021 quedó asentada como borrador sin
+  código: no autoriza implementación hasta el visto bueno de Miguel;
+  la R5 (joystick oculto vs indicador no interactivo) queda como su
+  decisión pendiente, sin decidirla por él. Candado puesto y
+  retirado en este mismo PR. Sin tocar código ni la punta del #30.
+- Verificado (y cómo): en vivo antes de trabajar — #32 limpio contra
+  el #31 (base `organizar/gps-020-readme-v2-2026-12-16` @ `451b6cf`,
+  head `spec/021-conductor-rumbo-gps` @ `7d61d3c`, diff solo
+  `specs/021-conductor-rumbo-gps/spec.md`), #31 limpio contra el #30
+  (@ `67c9da4`) y #30 limpio contra el #29; MAPA del #32 leído
+  completo (fila hasta #31, sin candado real vigente); spec 021
+  leída (diagnóstico del fallback por rumbo, R1–R6, criterios host
+  y calle). Fusionabilidad del #33 verificada en vivo al abrirlo
+  (ver cuerpo del PR). Sin compilar: es documentación.
+- Pendiente: revisión de Saul a las 14:00; visto bueno de Miguel a
+  la spec 021 + decisión R5 + confirmación del build probado el 17
+  dic; con su visto bueno, tramo de código de la 021 apilado con
+  tests host puros primero; rebuild sobre el #30 y gates en su
+  POCO; fusión en orden #14→#33 por Miguel tras los gates; cierre
+  con nota de #8/#9/#11/#12/#19 y pegado de la descripción del repo.
+- No probado: nada nuevo en la PC ni en el POCO de Miguel en esta
+  revista. La spec 021 no está implementada ni probada; lo probado
+  sigue siendo lo declarado (gate capa 1, instalación del #29 del
+  2026-12-15 y la prueba de calle del 17 dic sobre un build aún sin
+  confirmar). El fix del #30 sigue sin probar en dispositivo.
 
 ## Notas de revisión
 
