@@ -17,18 +17,40 @@ siempre (decisión 2026-11-10).
 - Público: `MiguelCaballeroHdz/GPS-QUEST-96`
 - Copia de Miguel en su PC: `C:\Dev\gps-quest-96`
 - Cadena re-resuelta contra `main` el 2026-12-16: el #14 tiene base
-  `main` y la fila única llega al #30. No tocar `main` directo.
+  `main` y la fila única llega al #33 (ver estado 2026-12-18). No
+  tocar `main` directo.
 
-## Estado actual (2026-12-16)
+## Estado actual (2026-12-18)
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
-  #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31. El #31 es
-  solo documentación (esta disposición y el README alineado) apilado
-  sobre el #30: no cambia código y el rebuild sigue yendo sobre la
-  punta de código del #30. El #18 (mapa del encargo de calle) y el #10
-  (spec 019) ya se fusionaron por Miguel el 2026-12-15; `main` quedó
-  en `393743c`. Los cuerpos de los PR intermedios citan la fila
+  #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
+  #33. El #31 es solo documentación (disposición 020/#19 y el README
+  alineado) apilado sobre el #30. El #32 es la **spec 021 en
+  borrador** (`specs/021-conductor-rumbo-gps/spec.md`), solo spec sin
+  código, apilado sobre el #31. El #33 es este tramo de
+  documentación que refleja la fila hasta el #32 en MAPA y README.
+  Ninguno de los tres cambia código: el rebuild sigue yendo sobre la
+  punta de código del #30. El #18 (mapa del encargo de calle) y el
+  #10 (spec 019) ya se fusionaron por Miguel el 2026-12-15; `main`
+  quedó en `393743c`. Los cuerpos de los PR intermedios citan la fila
   histórica de su momento: la vigente es esta.
+- **Spec 021 y corrección de calle del 2026-12-17 (Saul 08:00 del
+  2026-12-18):** la prueba POCO del 17 dic dejó el atasco en GPS Real
+  (avatar retenido junto a árboles/NPC hasta cambiar el sentido;
+  Pasos sube a pie 47→160 y en auto 0 por filtro de velocidad: **no
+  es bug**) y el joystick visto moviéndose con el GPS. La spec 021
+  (borrador de Saul, sesión 2026-12-18 06:00) diagnostica la causa en
+  el fallback por rumbo: cardinal retenida sin liberación ni paso
+  lateral, sin histéresis en fronteras de cardinal y un 180° por
+  defecto sin rumbo válido; propone reglas R1–R6 con clase pura
+  host-testeable y criterios host + calle. **La spec no autoriza
+  código hasta el visto bueno de Miguel**: ni el resto de la spec ni
+  la R5 se implementan antes. La R5 (joystick oculto en mapa GPS
+  Real vs indicador de rumbo no interactivo) es **decisión pendiente
+  de Miguel**: no decidirla por él. También queda pendiente que
+  Miguel confirme qué build probó en calle el 17 dic (la spec no
+  afirma si el joystick visible fue build distinto o sin-fix). Nada
+  de la 021 está implementado ni probado en PC/POCO.
 - **Disposición 020 y #19 (corrección Saul 2026-12-16 14:00):** la
   spec 020 (pulir la emulación) está **absorbida**: `ESTADO.md`
   registra que `004-slice-5` fusionó `020-diag` y los slices 1–4, y
@@ -108,30 +130,41 @@ siempre (decisión 2026-11-10).
 
 ## Siguiente paso
 
-1. Saul revisa la disposición 020/#19 y el README alineado (PR #31)
-   en su entrada de las 20:00.
-2. Rebuild con opencode en su PC sobre la punta del **#30** (no la del
+1. Saul revisa el #32 (spec 021 borrador) y este tramo #33 en su
+   entrada de las 14:00 del 2026-12-18.
+2. Miguel decide sobre la spec 021: visto bueno (o correcciones) y
+   la R5 (joystick oculto en mapa GPS Real vs indicador de rumbo no
+   interactivo); confirma además qué build probó en calle el 17 dic.
+   Con su visto bueno, la implementación de la 021 va como tramo de
+   código nuevo apilado sobre la punta vigente, con tests host puros
+   primero (histéresis, anti-atasco, sin rumbo no hay cardinal) y
+   gate de calle en su POCO después. Sin su visto bueno no se
+   implementa nada de la 021.
+3. Rebuild con opencode en su PC sobre la punta del **#30** (no la del
    #29) e instalación en el POCO X7 Pro. Gate del #30: CAMBIAR MODO
    entra en GPS Real sin la leyenda falsa «GPS apagado»; en calle, los
    pasos cuentan y el avatar avanza.
-3. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
+4. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
    más los criterios del encargo (CAMBIAR MODO responde al instante,
    controles en combate GPS Real elegible sin forzar Sofá y el joystick
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-4. Miguel fusiona en orden #14 → #31 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #33 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #19 ni los #8/#9/#11/#12 de la 020: están absorbidos/superseded.
-5. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
+6. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
    de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
    008/007 y el RTC MBC3, en el orden que decida Miguel.
 
 ## Pendientes de Miguel
 
+- Visto bueno (o correcciones) a la spec 021 del #32 y decisión R5:
+  joystick oculto en mapa GPS Real o indicador de rumbo no
+  interactivo; confirmar qué build probó en calle el 17 dic.
 - Revisar la re-resolución y, tras los gates, fusionar la fila única
-  #14 → #31 en orden; validar el aterrizaje de `perf/osm-cache-100m` +
+  #14 → #33 en orden; validar el aterrizaje de `perf/osm-cache-100m` +
   `fix/osm-overpass-body` dentro del ítem 4.
 - Cerrar con nota los PR absorbidos/superseded #8, #9, #11, #12 (020)
   y #19, o dejarlos abiertos marcados: no se fusionan en ningún caso.
