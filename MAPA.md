@@ -1,5 +1,7 @@
 # MAPA — GPS Quest '96
 
+> **EN CURSO: fila GPS hasta #32 y disposición spec 021 en MAPA/README — segundo agente — 2026-12-18**
+
 ## Qué es
 
 Juego Android retro de 8 bits a color en el mundo real: mapa ilustrado estilo
