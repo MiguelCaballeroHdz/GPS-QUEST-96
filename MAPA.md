@@ -125,7 +125,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: revista 14:30 del 2026-12-16 cerrada; espera revisión de Saul a las 20:00 y gates/fusión de Miguel.)
+EN CURSO: registrar decisión R5/021 de Miguel (2026-12-18 18:55 CST) en MAPA/README, tramo docs sobre #33 — segundo agente — 2026-12-18
 
 ## Siguiente paso
 
