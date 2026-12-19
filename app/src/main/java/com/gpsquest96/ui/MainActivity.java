@@ -54,6 +54,7 @@ import com.gpsquest96.gps.OsmAccumulator;
 import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.BearingDriver;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.UnstuckHandler;
@@ -107,6 +108,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     // (ControlsPolicy). Null hasta el primer aviso del motor.
     private GameEngine.EmulatorState lastEmulatorState;
     private TextView tvModeIndicator;
+    // Spec 021 (R5): indicador de rumbo no interactivo en GPS Real.
+    private TextView tvBearingIndicator;
+    // Spec 021: conductor por rumbo (histeresis + anti-atasco, puro).
+    private final BearingDriver bearingDriver = new BearingDriver();
     private TextView tvHudTime;
     private TextView tvHudSteps;
     private TextView tvHudWeather;
@@ -755,6 +760,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         btnModeSwitch = findViewById(R.id.btn_mode_switch);
         btnUnstuck = findViewById(R.id.btn_unstuck);
         tvModeIndicator = findViewById(R.id.tv_mode_indicator);
+        tvBearingIndicator = findViewById(R.id.tv_bearing_indicator);
         tvHudTime = findViewById(R.id.tv_hud_time);
         tvHudSteps = findViewById(R.id.tv_hud_steps);
         tvHudWeather = findViewById(R.id.tv_hud_weather);
@@ -2762,28 +2768,136 @@ public class MainActivity extends Activity implements SensorEventListener {
                 fix.getLatitude(), fix.getLongitude());
         requestMapData(fix.getLatitude(), fix.getLongitude());
         float speedMs = derivedSpeedMs(fix);
+        // Spec 019, slice 1 (transición): con camino activo, el rumbo
+        // NO pisa la cruceta: la llevan los pasos (onPathDirection).
+        // Sin camino, el conductor por rumbo es el fallback hasta que
+        // la 005 pinne la rejilla de colisión; cuando la rejilla
+        // exista, este fallback se retira (spec 021, R1/R6).
+        // Encargo calle 12 dic: en pausa segura el conductor por
+        // rumbo vuelve a mandar (locomoción libre, ruta pausada).
+        boolean fallbackDrives = gameEngine == null || !gameEngine.hasActivePath()
+                || gameEngine.isSafeModePaused();
         if (gameRenderer != null && speedMs > 0.5f) {
             float bearing = derivedBearingDeg(fix);
-            gameRenderer.noteMovement(bearing);
-            // VISION.md: caminar tú mueve al personaje del juego (híbrido).
-            // El bearing GPS se traduce a la cruceta de la ROM.
-            // Spec 019, slice 1 (transición): con camino activo, el rumbo
-            // NO pisa la cruceta: la llevan los pasos (onPathDirection).
-            // Sin camino, el conductor por rumbo sigue como antes, para
-            // no dejar el GPS sin conductor hasta que la 005 pinne la
-            // rejilla de colisión. Cuando la rejilla exista, este
-            // fallback se retira y el camino será el único conductor GPS.
-            // Encargo calle 12 dic: en pausa segura el conductor por
-            // rumbo vuelve a mandar (locomoción libre, ruta pausada).
-            if (gameEngine == null || !gameEngine.hasActivePath()
-                    || gameEngine.isSafeModePaused()) {
-                applyJoypadFromBearing(bearing);
+            boolean bearingValid = !Float.isNaN(bearing);
+            // Spec 021 (R4): sin rumbo valido no se inventa direccion,
+            // ni para la cruceta ni para el marcador del mapa.
+            if (bearingValid) gameRenderer.noteMovement(bearing);
+            if (!fallbackDrives) {
+                bearingDriver.reset();
+            } else if (emulatorNeedsInput()) {
+                // Spec 021 (R5): en evento manda el joystick del slice
+                // 5. El conductor cede la cruceta una vez y no la pisa
+                // mientras el evento pida input. El reset va siempre
+                // (tambien en liberacion R3) para que no quede una
+                // perpendicular vieja al salir del evento.
+                boolean wasPressing = bearingDriver.isPressing();
+                bearingDriver.reset();
+                if (wasPressing) releaseJoypad();
+            } else {
+                tickBearingDriver(bearingValid, bearing, true);
             }
-        } else if (gameEngine == null || !gameEngine.hasActivePath()
-                || gameEngine.isSafeModePaused()) {
+        } else if (fallbackDrives && !emulatorNeedsInput()) {
+            bearingDriver.reset();
             releaseJoypad();
+        } else {
+            // En evento parado la cruceta es del joystick (slice 5):
+            // soltarla aqui cada segundo le quitaria la direccion
+            // sostenida en combate/menu. Solo se resetea el conductor.
+            bearingDriver.reset();
         }
+        refreshBearingIndicator();
         lastAvatarFix = fix;
+    }
+
+    /**
+     * Spec 021: un tick del conductor por rumbo. Traduce su salida a
+     * la cruceta y programa el despertar de la liberacion R3 (300 ms)
+     * sin esperar al siguiente sync del HUD. La posicion ROM sale de
+     * getCurrentMap (solo lectura): sin ella el conductor aplica
+     * histeresis pero no detecta atasco.
+     */
+    private void tickBearingDriver(boolean bearingValid, float bearing, boolean moving) {
+        int[] rom = gameEngine != null ? gameEngine.getCurrentMap() : null;
+        boolean romValid = rom != null && rom.length >= 4;
+        int romKey = romValid ? rom[0] * 100000 + rom[1] : 0;
+        BearingDriver.Output out = bearingDriver.tick(
+                System.currentTimeMillis(), bearingValid, bearing, moving,
+                romValid, romValid ? rom[3] : 0, romValid ? rom[2] : 0, romKey);
+        if (out.action == BearingDriver.Action.PRESS) {
+            setDirBits(out.direction.dirBits());
+        } else {
+            setDirBits(0xF0);
+        }
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(bearingWake);
+            if (out.wakeAtMs > 0) {
+                long delay = out.wakeAtMs - System.currentTimeMillis();
+                hudHandler.postDelayed(bearingWake, Math.max(0L, delay));
+            }
+        }
+        refreshBearingIndicator();
+    }
+
+    /** Despertar de la liberacion R3: tick con el fix mas reciente. */
+    private final Runnable bearingWake = new Runnable() {
+        @Override
+        public void run() {
+            if (gameEngine == null) return;
+            if (gameEngine.getControlModeManager().getCurrentMode()
+                    != ControlModeManager.ControlMode.GPS_REAL
+                    || (gameEngine.hasActivePath()
+                            && !gameEngine.isSafeModePaused())
+                    || emulatorNeedsInput()) {
+                // La liberacion R3 no sobrevive a un evento/modo/camino:
+                // sin reset quedaria una perpendicular vieja al volver.
+                bearingDriver.reset();
+                return;
+            }
+            android.location.Location fix = getLastLocationFix();
+            if (fix == null || derivedSpeedMs(fix) <= 0.5f) {
+                bearingDriver.reset();
+                return;
+            }
+            float bearing = derivedBearingDeg(fix);
+            tickBearingDriver(!Float.isNaN(bearing), bearing, true);
+        }
+    };
+
+    /**
+     * Spec 021 (R5): indicador de rumbo no interactivo. Visible solo
+     * en mapa GPS Real con fix y sin evento (ControlsPolicy); con
+     * camino activo manda el camino (y se ve Desatorar), asi que el
+     * indicador se oculta. Muestra la cardinal retenida por el
+     * conductor: la evidencia visible del atasco en la caminata.
+     */
+    private void refreshBearingIndicator() {
+        if (tvBearingIndicator == null || gameEngine == null) return;
+        boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
+                == ControlModeManager.ControlMode.SOFA;
+        boolean pathDrives = gameEngine.hasActivePath() && !gameEngine.isSafeModePaused();
+        boolean visible = !pathDrives && ControlsPolicy.bearingIndicatorVisible(
+                sofa, getLastLocationFix() != null, emulatorNeedsInput());
+        tvBearingIndicator.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        Pathfinder.Direction retained = bearingDriver.retainedDirection();
+        if (bearingDriver.isPaused()) {
+            tvBearingIndicator.setText("Rumbo: pausa (atasco)");
+        } else if (retained == null) {
+            tvBearingIndicator.setText("Rumbo: —");
+        } else {
+            tvBearingIndicator.setText("Rumbo: " + cardinalLabel(retained));
+        }
+    }
+
+    /** Flecha + punto cardinal de una direccion retenida (R5). */
+    private static String cardinalLabel(Pathfinder.Direction d) {
+        switch (d) {
+            case UP: return "▲ N";
+            case RIGHT: return "▶ E";
+            case DOWN: return "▼ S";
+            default: return "◀ O";
+        }
     }
 
     /** Velocidad del fix: la del proveedor o derivada del fix anterior. */
@@ -2796,28 +2910,18 @@ public class MainActivity extends Activity implements SensorEventListener {
         return prev.distanceTo(fix) / (dtMs / 1000f);
     }
 
-    /** Rumbo del fix: el del proveedor o derivado del fix anterior (180 si no hay). */
+    /**
+     * Rumbo del fix: el del proveedor o derivado del fix anterior.
+     * Spec 021 (R4): sin rumbo derivable devuelve NaN; prohibido el
+     * 180 por defecto de antes (direccion inventada).
+     */
     private float derivedBearingDeg(android.location.Location fix) {
         if (fix.hasBearing()) return fix.getBearing();
         android.location.Location prev = lastAvatarFix;
         if (prev != null && prev.distanceTo(fix) > 1f) {
             return prev.bearingTo(fix);
         }
-        return 180f;
-    }
-
-    /**
-     * Traduce el bearing GPS (0=N, 90=E, 180=S, 270=W) a la cruceta de la ROM.
-     * Gen 1/2 camina ortogonal: se presiona la cardinal dominante.
-     */
-    private void applyJoypadFromBearing(float bearingDeg) {
-        float b = ((bearingDeg % 360f) + 360f) % 360f;
-        int bits = 0xF0;
-        if (b >= 315f || b < 45f) bits &= ~0x40;        // N â†’ UP
-        else if (b >= 45f && b < 135f) bits &= ~0x10;   // E â†’ RIGHT
-        else if (b >= 135f && b < 225f) bits &= ~0x80;  // S â†’ DOWN
-        else bits &= ~0x20;                             // W â†’ LEFT
-        setDirBits(bits);
+        return Float.NaN;
     }
 
     /**
@@ -3376,6 +3480,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 sofa, getLastLocationFix() != null, emulatorNeedsInput());
         joystickView.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) joystickView.bringToFront();
+        // Spec 021 (R5): el indicador de rumbo es la otra cara de esta
+        // puerta: donde el joystick se oculta en GPS Real, el
+        // indicador muestra la cardinal retenida.
+        refreshBearingIndicator();
     }
 
     private void setupHudUpdater() {
@@ -3819,7 +3927,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (glSurfaceView != null) glSurfaceView.onPause();
         android.view.Choreographer.getInstance().removeFrameCallback(vsyncCallback);
         if (gameEngine != null) gameEngine.pause();
-        if (hudHandler != null) hudHandler.removeCallbacks(hudUpdater);
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(hudUpdater);
+            hudHandler.removeCallbacks(bearingWake);
+        }
         releaseRouteAutoAction();
         stopFramePump();
         unregisterStepCounter();
@@ -3853,7 +3964,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (osmFetcher != null) osmFetcher.shutdown();
         // Puerta de Intro: onCreate pudo salir antes de inicializar el motor.
         if (gameEngine != null) gameEngine.stop();
-        if (hudHandler != null) hudHandler.removeCallbacks(hudUpdater);
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(hudUpdater);
+            hudHandler.removeCallbacks(bearingWake);
+        }
         stopFramePump();
     }
 

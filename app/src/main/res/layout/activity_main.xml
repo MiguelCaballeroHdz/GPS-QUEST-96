@@ -440,6 +440,28 @@
         android:layout_margin="24dp"
         android:visibility="gone" />
 
+    <!-- Indicador de rumbo no interactivo (spec 021, R5): en mapa
+         GPS Real sustituye al joystick (oculto) y muestra la cardinal
+         retenida por el conductor por rumbo. Sin tacto: no es un
+         control. La MainActivity lo muestra/oculta con
+         ControlsPolicy.bearingIndicatorVisible. -->
+    <TextView
+        android:id="@+id/tv_bearing_indicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="24dp"
+        android:layout_marginBottom="84dp"
+        android:background="#800F380F"
+        android:padding="6dp"
+        android:text="Rumbo: —"
+        android:textColor="#9BBC0F"
+        android:textSize="14sp"
+        android:fontFamily="monospace"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <!-- Botón Desatorar (spec 019, slice 2, M7): un paso atrás por el
          camino sin caminar hacia atrás. Solo con camino activo (la
          MainActivity lo oculta sin camino); ocupa el hueco del joystick,

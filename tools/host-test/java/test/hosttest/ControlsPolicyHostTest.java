@@ -48,6 +48,18 @@ public class ControlsPolicyHostTest {
         check(ControlsPolicy.joystickAction(false, false) == JoystickAction.IGNORE,
                 "GPS Real en mapa: tacto ignorado, manda la caminata");
 
+        // Indicador de rumbo (spec 021, R5): solo en mapa GPS Real
+        // con fix y sin evento; es la cara visible del joystick
+        // oculto, sin tacto.
+        check(ControlsPolicy.bearingIndicatorVisible(false, true, false),
+                "GPS Real en mapa: indicador visible, joystick oculto");
+        check(!ControlsPolicy.bearingIndicatorVisible(false, true, true),
+                "GPS Real en combate: manda el joystick, sin indicador");
+        check(!ControlsPolicy.bearingIndicatorVisible(false, false, false),
+                "sin fix: sin indicador (entrada tactil)");
+        check(!ControlsPolicy.bearingIndicatorVisible(true, true, false),
+                "Sofa: sin indicador, el joystick es el control");
+
         System.out.println("ControlsPolicyHostTest OK (" + checks + " comprobaciones)");
     }
 }
