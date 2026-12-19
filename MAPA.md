@@ -19,11 +19,14 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-18)
+## Estado actual (2026-12-19)
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35. El #31 es solo documentación (disposición 020/#19
+  #33 → #34 → #35 → #36. El #36 porta los tests D-TIM-1/D-TIM-3
+  del #12 a `test_lr35902.cpp` (decisión de Miguel 2026-12-19) y
+  cierra el #12 sin fusionarlo; solo toca tests host + MAPA/README,
+  el código de la app es el del #35. El #31 es solo documentación (disposición 020/#19
   y el README alineado) apilado sobre el #30. El #32 es la **spec
   021** (`specs/021-conductor-rumbo-gps/spec.md`), solo spec sin
   código, apilado sobre el #31. El #33 es el tramo de documentación
@@ -35,7 +38,7 @@ siempre (decisión 2026-11-10).
   por rumbo puro con histéresis, anti-atasco y sin rumbo inventado,
   indicador R5 y host tests verdes; apilado sobre el #34
   (`ed81dc0`), sin abrir segunda fila. La punta de código pasa a
-  ser el #35, **sin probar en PC/POCO** (host verde; build y gate
+  ser el #35 (el #36 no toca la app), **sin probar en PC/POCO** (host verde; build y gate
   de calle pendientes). El #30 ya está instalada en el POCO según
   el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
   gate de calle sigue pendiente y se corre sobre el build del #35,
@@ -85,7 +88,9 @@ siempre (decisión 2026-11-10).
   `presentIndex_`, `imePending_` y timing; tests `test_timing`,
   `test_lr35902` y `AudioStatsHostTest` presentes). Los PR #8, #9,
   #11 y #12 quedan **superseded como vehículos de fusión: no
-  fusionarlos**; su cierre con nota queda para Miguel/Saul. El #19
+  fusionarlos**. Los #8, #9 y #11 se cerraron sin fusionar el
+  2026-12-18 con nota; el #12 se cierra sin fusionar tras portar
+  sus tests D-TIM-1/D-TIM-3 en el tramo #36 (2026-12-19). El #19
   queda superseded por la integración del #29 (no fusionarlo aparte).
   Ningún PR fuera de la fila única se fusiona.
 - **Re-resolución contra `main` (revista 08:30 del 2026-12-16, corrección
@@ -156,7 +161,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: portar tests D-TIM-1/D-TIM-3 del #12 a la fila — segundo agente — 2026-12-19
+(Sin candado: tramo #36 de tests D-TIM-1/D-TIM-3 cerrado el 2026-12-19; el #12 se cierra sin fusionar con nota.)
 
 ## Siguiente paso
 
@@ -177,17 +182,20 @@ EN CURSO: portar tests D-TIM-1/D-TIM-3 del #12 a la fila — segundo agente — 
    (CAMBIAR MODO y avance de pasos/avatar a pie; el #35 incluye su
    código). `MainActivity` no se compiló contra android.jar en la
    VM: la compilación Android se verifica en este build.
-3. Decisión de Miguel sobre el #12: portar los tests D-TIM-1/D-TIM-3
-   a la fila en un tramo chico y cerrar el #12 (recomendado: el
-   README de host-test ya los documenta), disposición de Saul, o
-   cerrar el #12 aceptando que esos tests quedan fuera.
+3. Hecho el 2026-12-19: Miguel decidió portar los tests
+   D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
+   `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
+   cierra sin fusionar con nota. El código de la app no cambia: el
+   build/gate del punto 2 puede correr sobre el #35 o el #36 (app
+   idéntica); el texto de opencode de punta d7cbe22 sigue válido en
+   sustancia.
 4. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
    más los criterios del encargo (CAMBIAR MODO responde al instante,
    controles en combate GPS Real elegible sin forzar Sofá y el joystick
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #35 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #36 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
@@ -203,12 +211,12 @@ EN CURSO: portar tests D-TIM-1/D-TIM-3 del #12 a la fila — segundo agente — 
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
 - Revisar la implementación 021 del #35 y, tras los gates, fusionar la
-  fila única #14 → #35 en orden; validar el aterrizaje de
+  fila única #14 → #36 en orden; validar el aterrizaje de
   `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
-- Decidir la disposición del #12 (tests D-TIM-1/D-TIM-3 solo en su
-  rama): portarlos a la fila y cerrar, disposición de Saul, o cerrar
-  aceptando que quedan fuera. Los #8, #9, #11 y #19 ya se cerraron
-  sin fusionar el 2026-12-18 con nota; no se fusionan en ningún caso.
+- Disposición del #12 resuelta el 2026-12-19: tests D-TIM-1/D-TIM-3
+  portados en el tramo #36 y #12 cerrado sin fusionar con nota. Los
+  #8, #9, #11 y #19 ya se cerraron sin fusionar el 2026-12-18 con
+  nota; no se fusionan en ningún caso.
 - Build sobre la punta #35 y gate de calle con hoja de veredicto:
   criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR MODO y avance
   pasos/avatar a pie); re-caminata de gates (criterios 11, 4, 7, 9, 10
@@ -603,6 +611,33 @@ Formato de cada reporte:
   pantalla. Los criterios POCO 5–7 de la 021 y el gate de calle del
   #30 siguen pendientes; lo probado del #30 es solo lo reportado
   por Miguel el 2026-12-18 08:40 y recogido por Saul.
+
+### 2026-12-19 — segundo agente (Takamura, tramo D-TIM desde el #12)
+- Qué hice: con la decisión de Miguel de hoy (portar y cerrar),
+  abrí el tramo #36 apilado sobre el #35 (`d7cbe22`): candado,
+  port de las secciones D-TIM-1 (EI con retardo: EI;NOP, EI;DI,
+  EI;EI, RETI) y D-TIM-3 (TIMA por flanco de bajada de DIV: fase,
+  glitch TAC, glitch DIV, overflow, varios flancos) desde la rama
+  `020-slice-4-timing` del #12 a `tools/host-test/test_lr35902.cpp`,
+  conservando el bloque callRoutine de la spec 009, y este cierre
+  en MAPA+README. El #12 se cierra sin fusionar con nota que enlaza
+  este tramo; su rama queda intacta. Ningún archivo de la app se
+  tocó.
+- Verificado (y cómo): suite host C++ completa verde en VM
+  (`tools/host-test/run.sh`, g++): `test_lr35902` pasa de 55 a 83
+  checks (+28 de D-TIM-1/D-TIM-3), 0 fallos, y el resto de la suite
+  (mmu, sav, cgb_ppu, wildtable, apu, timing, collision, save_state)
+  en verde. El código de timing que los tests ejercitan
+  (`imePending_`, flanco de DIV) ya vivía en la fila desde el #30:
+  el port no cambió código, solo aterrizó los tests que el README
+  de host-test ya documentaba.
+- Pendiente: revisión de Saul del #36; build/gate del #35 (la app
+  es idéntica en el #36) y fusión en orden #14→#36 por Miguel tras
+  los gates; confirmar qué build probó en calle el 17 dic.
+- No probado: nada en la PC ni en el POCO de Miguel en este tramo
+  (solo tests host en VM). El gate de calle de la 021 y del #30
+  sigue pendiente como estaba.
+
 
 ## Notas de revisión
 

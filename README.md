@@ -1,8 +1,10 @@
 # GPS Quest '96
 
-> **Estado (2026-12-18):** fila de fusión única vigente: **#14 → #15 →
+> **Estado (2026-12-19):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35**. El #31 es solo documentación sobre el #30; el
+> #33 → #34 → #35 → #36**. El #36 porta los tests D-TIM-1/D-TIM-3
+> del #12 a la fila (solo tests host + MAPA/README; la app es la
+> del #35). El #31 es solo documentación sobre el #30; el
 > #32 es la **spec 021** (conductor por rumbo GPS sin atasco
 > retenido, solo spec sin código); el #33 refleja la fila hasta el
 > #32 en MAPA y README; el #34 registra la **decisión de Miguel del
@@ -14,9 +16,9 @@
 > PC/POCO, gate de calle pendiente). La spec 020 está **absorbida**
 > en la fila (sus slices 1–4 se fusionaron en `004-slice-5`,
 > ancestro de la cadena): los PR #8, #9 y #11 se cerraron sin
-> fusionar el 2026-12-18 con nota, y el #12 sigue abierto solo como
-> aterrizaje de los tests D-TIM-1/D-TIM-3 (decisión de Miguel
-> pendiente). El #19, superseded por el #29, también se cerró sin
+> fusionar el 2026-12-18 con nota, y el #12 se cerró sin fusionar
+> el 2026-12-19 tras portar sus tests D-TIM-1/D-TIM-3 en el #36.
+> El #19, superseded por el #29, también se cerró sin
 > fusionar. El #18 y el #10 ya se fusionaron el 2026-12-15. La
 > punta de código es el **#35**; el #30 (fix «GPS apagado») ya está
 > instalado en el POCO (reporte de Miguel 08:40 recogido por Saul:
