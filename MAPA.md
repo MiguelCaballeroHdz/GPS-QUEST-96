@@ -156,7 +156,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: implementación de la spec 021 cerrada en el tramo #35, revista 20:30 del 2026-12-18.)
+EN CURSO: portar tests D-TIM-1/D-TIM-3 del #12 a la fila — segundo agente — 2026-12-19
 
 ## Siguiente paso
 
