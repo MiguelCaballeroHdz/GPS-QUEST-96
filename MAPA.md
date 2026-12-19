@@ -160,11 +160,15 @@ siempre (decisión 2026-11-10).
 
 ## Siguiente paso
 
-1. Saul revisa el tramo #35 (implementación 021) en su entrada del
-   sábado 2026-12-19 08:00; guardia de sábado: silencio hasta las
-   15:00 salvo urgencia real y reporte junto a las 20:00 (bloque
-   VTuber desde las 20:00 protegido, sin tarjetas esa noche salvo
-   urgencia).
+1. Saul auditó el tramo #35 en la sesión GPS del sábado 2026-12-19
+   06:00 (host reproducido: suite Java verde, `BearingDriver` 51 →
+   56 comprobaciones con las correcciones de esta auditoría, en el
+   mismo tramo): giro real durante la sonda lateral abandona la
+   perpendicular en el sync, una liberación R3 caduca a los 2 s
+   (no presiona una sonda vieja tras un evento) y en evento parado
+   el sync ya no suelta la cruceta del joystick cada segundo.
+   Guardia de sábado: silencio hasta las 15:00 salvo urgencia
+   real (bloque VTuber desde las 20:00 protegido).
 2. Build en PC sobre la punta #35 y gate de calle en el POCO con
    hoja de veredicto: criterios POCO 5–7 de la spec 021 (sin atasco
    > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar

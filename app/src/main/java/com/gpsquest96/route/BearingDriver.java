@@ -55,6 +55,13 @@ public final class BearingDriver {
     /** R3: cambio de rumbo que despierta al conductor pausado (grados). */
     public static final float RESUME_BEARING_CHANGE_DEG = 45f;
 
+    /**
+     * R3: una liberacion que no se retoma en este margen tras su fin
+     * caduca (combate/modo en medio): no se presiona una perpendicular
+     * vieja minutos despues; se adopta el rumbo actual limpio.
+     */
+    public static final long RELEASE_STALE_MS = 2000L;
+
     /** Que debe hacer la cruceta tras un tick. */
     public enum Action {
         /** Presionar la cardinal de {@link Output#direction}. */
@@ -128,6 +135,8 @@ public final class BearingDriver {
 
     private long releaseUntilMs = -1;
     private Pathfinder.Direction lateralDirection;
+    /** Rumbo al disparar el anti-atasco: un giro real lo abandona. */
+    private float lateralBearingDeg;
     /** Rumbo al entrar en pausa; el despertar exige alejarse de el. */
     private float pausedBearingDeg;
     /** La ultima salida fue PRESS (para ceder la cruceta en eventos). */
@@ -220,6 +229,20 @@ public final class BearingDriver {
             if (romValid) lastRomMoveMs = nowMs;
         }
 
+        if (phase == Phase.RELEASING
+                && nowMs - releaseUntilMs > RELEASE_STALE_MS) {
+            // Liberacion caduca: entre el atasco y este tick hubo un
+            // evento o un cambio de modo. La perpendicular vieja ya
+            // no manda; se adopta limpio el rumbo de ahora.
+            phase = Phase.NORMAL;
+            current = null;
+            pending = null;
+            pendingCount = 0;
+            stuckAttempted = false;
+            lateralDirection = null;
+            releaseUntilMs = -1;
+        }
+
         if (phase == Phase.RELEASING) {
             if (nowMs < releaseUntilMs) {
                 pressing = false;
@@ -244,6 +267,21 @@ public final class BearingDriver {
             pendingCount = 0;
         }
 
+        if (phase == Phase.LATERAL
+                && angularDiff(bearing, lateralBearingDeg)
+                        >= RESUME_BEARING_CHANGE_DEG) {
+            // Giro real durante la sonda: la perpendicular era para
+            // el rumbo anterior. Se abandona y manda el rumbo nuevo
+            // en este mismo sync (R2), sin esperar a que la sonda
+            // cumpla su ventana de atasco.
+            phase = Phase.NORMAL;
+            current = null;
+            pending = null;
+            pendingCount = 0;
+            stuckAttempted = false;
+            lateralDirection = null;
+        }
+
         if (phase == Phase.LATERAL) {
             if (lastRomMoveMs >= 0
                     && nowMs - lastRomMoveMs >= STUCK_AFTER_MS) {
@@ -266,7 +304,10 @@ public final class BearingDriver {
             current = candidate;
             pending = null;
             pendingCount = 0;
-            if (romValid && lastRomMoveMs < 0) lastRomMoveMs = nowMs;
+            // Cardinal recien adoptada: su ventana de atasco arranca
+            // ahora (si no, una liberacion caduca redispararia el
+            // anti-atasco en el mismo tick).
+            if (romValid) lastRomMoveMs = nowMs;
         } else if (candidate == current) {
             pending = null;
             pendingCount = 0;
@@ -288,6 +329,7 @@ public final class BearingDriver {
                 && nowMs - lastRomMoveMs >= STUCK_AFTER_MS) {
             stuckAttempted = true;
             lateralDirection = perpendicularToward(current, bearing);
+            lateralBearingDeg = bearing;
             phase = Phase.RELEASING;
             releaseUntilMs = nowMs + RELEASE_MS;
             pressing = false;

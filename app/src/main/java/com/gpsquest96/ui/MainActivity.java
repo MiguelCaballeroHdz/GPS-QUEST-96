@@ -2788,18 +2788,22 @@ public class MainActivity extends Activity implements SensorEventListener {
             } else if (emulatorNeedsInput()) {
                 // Spec 021 (R5): en evento manda el joystick del slice
                 // 5. El conductor cede la cruceta una vez y no la pisa
-                // mientras el evento pida input.
-                if (bearingDriver.isPressing()) {
-                    bearingDriver.reset();
-                    releaseJoypad();
-                }
+                // mientras el evento pida input. El reset va siempre
+                // (tambien en liberacion R3) para que no quede una
+                // perpendicular vieja al salir del evento.
+                boolean wasPressing = bearingDriver.isPressing();
+                bearingDriver.reset();
+                if (wasPressing) releaseJoypad();
             } else {
                 tickBearingDriver(bearingValid, bearing, true);
             }
-        } else if (fallbackDrives) {
+        } else if (fallbackDrives && !emulatorNeedsInput()) {
             bearingDriver.reset();
             releaseJoypad();
         } else {
+            // En evento parado la cruceta es del joystick (slice 5):
+            // soltarla aqui cada segundo le quitaria la direccion
+            // sostenida en combate/menu. Solo se resetea el conductor.
             bearingDriver.reset();
         }
         refreshBearingIndicator();
@@ -2841,11 +2845,20 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void run() {
             if (gameEngine == null) return;
             if (gameEngine.getControlModeManager().getCurrentMode()
-                    != ControlModeManager.ControlMode.GPS_REAL) return;
-            if (gameEngine.hasActivePath() && !gameEngine.isSafeModePaused()) return;
-            if (emulatorNeedsInput()) return;
+                    != ControlModeManager.ControlMode.GPS_REAL
+                    || (gameEngine.hasActivePath()
+                            && !gameEngine.isSafeModePaused())
+                    || emulatorNeedsInput()) {
+                // La liberacion R3 no sobrevive a un evento/modo/camino:
+                // sin reset quedaria una perpendicular vieja al volver.
+                bearingDriver.reset();
+                return;
+            }
             android.location.Location fix = getLastLocationFix();
-            if (fix == null || derivedSpeedMs(fix) <= 0.5f) return;
+            if (fix == null || derivedSpeedMs(fix) <= 0.5f) {
+                bearingDriver.reset();
+                return;
+            }
             float bearing = derivedBearingDeg(fix);
             tickBearingDriver(!Float.isNaN(bearing), bearing, true);
         }

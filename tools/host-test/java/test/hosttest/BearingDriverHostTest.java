@@ -165,6 +165,28 @@ public class BearingDriverHostTest {
         out = lateralNoRom.tick(4000, true, 40f, true, false, 0, 0, 0);
         check(presses(out, Direction.UP), "sin ROM: abandona sonda, manda UP");
 
+        // Giro real durante la sonda lateral: la perpendicular era
+        // para el rumbo anterior; manda el rumbo nuevo en el sync.
+        BearingDriver lateralTurn = new BearingDriver();
+        tick(lateralTurn, 0, 40f, true, 5, 5);
+        tick(lateralTurn, 3000, 40f, true, 5, 5);
+        check(presses(tick(lateralTurn, 3300, 40f, true, 5, 5), Direction.RIGHT),
+                "sonda lateral RIGHT antes del giro");
+        check(presses(tick(lateralTurn, 4300, 180f, true, 5, 5), Direction.DOWN),
+                "giro 180 en sonda: DOWN ya, no espera la ventana");
+        check(presses(tick(lateralTurn, 5300, 180f, true, 5, 6), Direction.DOWN),
+                "sigue DOWN tras el giro");
+
+        // Liberacion R3 caduca: si entre el atasco y el siguiente
+        // tick hubo un evento largo, no se presiona la perpendicular
+        // vieja; se adopta el rumbo actual.
+        BearingDriver stale = new BearingDriver();
+        tick(stale, 0, 0f, true, 5, 5);
+        out = tick(stale, 3000, 0f, true, 5, 5);
+        check(out.action == Action.RELEASE, "atasco: libera");
+        check(presses(tick(stale, 60000, 180f, true, 5, 5), Direction.DOWN),
+                "57 s despues: DOWN del rumbo actual, no la sonda vieja");
+
         // Reset: cede la cruceta (eventos del slice 5).
         BearingDriver reset = new BearingDriver();
         tick(reset, 0, 90f, true, 5, 5);
