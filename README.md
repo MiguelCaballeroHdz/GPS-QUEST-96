@@ -2,24 +2,28 @@
 
 > **Estado (2026-12-18):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #34**. El #31 es solo documentación sobre el #30; el #32 es la
-> **spec 021** (conductor por rumbo GPS sin atasco retenido, solo
-> spec sin código); el #33 refleja la fila hasta el #32 en MAPA y
-> README; el #34 registra la **decisión de Miguel del 2026-12-18
-> 18:55 CST: visto bueno a la 021 y R5 con indicador de rumbo no
-> interactivo** en mapa GPS Real (la implementación arranca en la
-> revista 20:30 del 2026-12-18 como tramo de código nuevo apilado,
-> tests host puros primero y gate de calle después; aún no está
-> implementada ni probada). La spec 020 está **absorbida** en la fila (sus
-> slices 1–4 se fusionaron en `004-slice-5`, ancestro de la cadena):
-> los PR #8, #9, #11 y #12 no se fusionan. El #19 queda superseded
-> por el #29. El #18 y el #10 ya se fusionaron el 2026-12-15. La
-> punta de código sigue siendo el **#30** (fix «GPS apagado»):
-> instalada en el POCO el 2026-12-18 (reporte de Miguel 08:40
-> recogido por Saul: arranque sin crash, caché reutilizada, sin la
-> leyenda falsa «GPS apagado», save sin intro; gate de calle
-> pendiente). Estado completo
-> y siguiente paso: [`MAPA.md`](MAPA.md); registro vivo de sesiones:
+> #33 → #34 → #35**. El #31 es solo documentación sobre el #30; el
+> #32 es la **spec 021** (conductor por rumbo GPS sin atasco
+> retenido, solo spec sin código); el #33 refleja la fila hasta el
+> #32 en MAPA y README; el #34 registra la **decisión de Miguel del
+> 2026-12-18 18:55 CST: visto bueno a la 021 y R5 con indicador de
+> rumbo no interactivo** en mapa GPS Real; el #35 es la
+> **implementación de la 021** (revista 20:30 del 2026-12-18:
+> histéresis de cardinal, anti-atasco del fallback, sin rumbo
+> inventado e indicador R5, con host tests verdes; sin probar en
+> PC/POCO, gate de calle pendiente). La spec 020 está **absorbida**
+> en la fila (sus slices 1–4 se fusionaron en `004-slice-5`,
+> ancestro de la cadena): los PR #8, #9 y #11 se cerraron sin
+> fusionar el 2026-12-18 con nota, y el #12 sigue abierto solo como
+> aterrizaje de los tests D-TIM-1/D-TIM-3 (decisión de Miguel
+> pendiente). El #19, superseded por el #29, también se cerró sin
+> fusionar. El #18 y el #10 ya se fusionaron el 2026-12-15. La
+> punta de código es el **#35**; el #30 (fix «GPS apagado») ya está
+> instalado en el POCO (reporte de Miguel 08:40 recogido por Saul:
+> arranque sin crash, caché reutilizada, sin la leyenda falsa «GPS
+> apagado», save sin intro; su gate de calle se corre sobre el
+> build del #35). Estado completo y siguiente paso:
+> [`MAPA.md`](MAPA.md); registro vivo de sesiones:
 > [`ESTADO.md`](ESTADO.md). Nada de la cadena está probado en la
 > PC/POCO de Miguel salvo lo que el MAPA declara probado (gate capa
 > 1, la instalación del #29 del 2026-12-15, la prueba de calle del

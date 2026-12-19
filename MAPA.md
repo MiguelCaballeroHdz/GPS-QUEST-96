@@ -23,17 +23,23 @@ siempre (decisión 2026-11-10).
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34. El #31 es solo documentación (disposición 020/#19 y el
-  README alineado) apilado sobre el #30. El #32 es la **spec 021**
-  (`specs/021-conductor-rumbo-gps/spec.md`), solo spec sin código,
-  apilado sobre el #31. El #33 es el tramo de documentación que
-  refleja la fila hasta el #32 en MAPA y README. El #34 es este
+  #33 → #34 → #35. El #31 es solo documentación (disposición 020/#19
+  y el README alineado) apilado sobre el #30. El #32 es la **spec
+  021** (`specs/021-conductor-rumbo-gps/spec.md`), solo spec sin
+  código, apilado sobre el #31. El #33 es el tramo de documentación
+  que refleja la fila hasta el #32 en MAPA y README. El #34 es el
   tramo de documentación que registra la decisión de Miguel sobre
   la 021 y la R5 (ver abajo) y el estado del #30 reportado el
-  2026-12-18. Ninguno de los cuatro cambia código: la punta de
-  código sigue siendo el #30, ya instalada en el POCO según el
-  reporte de Miguel recogido por Saul el 2026-12-18 14:00 (gate de
-  calle aún pendiente). El #18 (mapa del encargo de calle) y el
+  2026-12-18. El #35 es la **implementación de la spec 021**
+  (revista 20:30 del 2026-12-18, corrección Saul 20:00): conductor
+  por rumbo puro con histéresis, anti-atasco y sin rumbo inventado,
+  indicador R5 y host tests verdes; apilado sobre el #34
+  (`ed81dc0`), sin abrir segunda fila. La punta de código pasa a
+  ser el #35, **sin probar en PC/POCO** (host verde; build y gate
+  de calle pendientes). El #30 ya está instalada en el POCO según
+  el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
+  gate de calle sigue pendiente y se corre sobre el build del #35,
+  que incluye su código). El #18 (mapa del encargo de calle) y el
   #10 (spec 019) ya se fusionaron por Miguel el 2026-12-15; `main`
   quedó en `393743c`. Los cuerpos de los PR intermedios citan la fila
   histórica de su momento: la vigente es esta.
@@ -53,13 +59,21 @@ siempre (decisión 2026-11-10).
   rumbo no interactivo que deja ver la cardinal retenida (la
   alternativa de joystick simplemente oculto quedó descartada por
   Miguel). En eventos (combate/menú/pausa) los controles automáticos
-  del slice 5 siguen como están. La implementación de la 021
-  arranca en la revista de las 20:30 del 2026-12-18 como tramo de
-  código nuevo apilado sobre la fila vigente, con tests host puros
-  primero (histéresis de cardinal, anti-atasco del fallback, sin
-  rumbo válido no hay cardinal) y gate de calle en el POCO después.
-  Este tramo #34 solo registra la decisión: nada de la 021 está
-  implementado ni probado en PC/POCO todavía. Sigue pendiente que
+  del slice 5 siguen como están. **Implementación (revista 20:30
+  del 2026-12-18, tramo #35 apilado sobre el #34 por corrección
+  Saul 20:00):** clase pura `BearingDriver` con histéresis de
+  cardinal (R2: margen 10° o rumbo sostenido 2 syncs), anti-atasco
+  del fallback (R3: 3 s sin cambio ROM con cardinal y movimiento
+  real libera 300 ms y prueba la perpendicular hacia el rumbo, una
+  vez por atasco; si también bloquea, pausa hasta que el rumbo
+  cambie 45°), sin rumbo válido no hay cardinal (R4: fuera el 180°
+  por defecto, también en el marcador del mapa) e indicador de
+  rumbo no interactivo (R5) que muestra la cardinal retenida en
+  mapa GPS Real; en evento el conductor cede la cruceta al
+  joystick del slice 5. Criterios host 1–4 de la spec verdes
+  (suite Java 1056 comprobaciones, 0 fallos); criterios POCO 5–7
+  pendientes del gate de calle de Miguel sobre esta punta. Nada de
+  la 021 está probado en PC/POCO todavía. Sigue pendiente que
   Miguel confirme qué build probó en calle el 17 dic (la spec no
   afirma si el joystick visible fue build distinto o sin-fix; no
   inventarlo).
@@ -142,36 +156,37 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: implementación spec 021 (conductor por rumbo sin atasco retenido, apilado sobre el #34) — segundo agente — 2026-12-18
+(Sin candado: implementación de la spec 021 cerrada en el tramo #35, revista 20:30 del 2026-12-18.)
 
 ## Siguiente paso
 
-1. Saul revisa este registro (#34, decisión R5/021 de Miguel del
-   2026-12-18 18:55 CST) y el comentario de decisión en el #32 en su
-   entrada de las 20:00 del 2026-12-18.
-2. Revista 20:30 del 2026-12-18: implementación de la spec 021 como
-   tramo de código nuevo apilado sobre la fila vigente (punta de
-   código #30), con tests host puros primero (histéresis de
-   cardinal, anti-atasco del fallback, sin rumbo válido no hay
-   cardinal, `ControlsPolicy` con indicador de rumbo no interactivo
-   en mapa GPS Real) y gate de calle en el POCO después. La R5
-   aprobada es indicador de rumbo no interactivo, no joystick
-   simplemente oculto.
-3. Gate de calle del #30 (ya instalada en el POCO el 2026-12-18):
-   CAMBIAR MODO y avance de pasos/avatar a pie. La leyenda falsa
-   «GPS apagado» ya no aparece según el reporte de Miguel de las
-   08:40; el gate de calle sigue sin afirmarse.
+1. Saul revisa el tramo #35 (implementación 021) en su entrada del
+   sábado 2026-12-19 08:00; guardia de sábado: silencio hasta las
+   15:00 salvo urgencia real y reporte junto a las 20:00 (bloque
+   VTuber desde las 20:00 protegido, sin tarjetas esa noche salvo
+   urgencia).
+2. Build en PC sobre la punta #35 y gate de calle en el POCO con
+   hoja de veredicto: criterios POCO 5–7 de la spec 021 (sin atasco
+   > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar
+   pantalla, sin joystick en mapa GPS Real y controles en combate
+   que se ocultan solos, fps/underruns/canales) y el gate del #30
+   (CAMBIAR MODO y avance de pasos/avatar a pie; el #35 incluye su
+   código). `MainActivity` no se compiló contra android.jar en la
+   VM: la compilación Android se verifica en este build.
+3. Decisión de Miguel sobre el #12: portar los tests D-TIM-1/D-TIM-3
+   a la fila en un tramo chico y cerrar el #12 (recomendado: el
+   README de host-test ya los documenta), disposición de Saul, o
+   cerrar el #12 aceptando que esos tests quedan fuera.
 4. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
    más los criterios del encargo (CAMBIAR MODO responde al instante,
    controles en combate GPS Real elegible sin forzar Sofá y el joystick
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #34 (y el tramo de código de la
-   021 cuando exista y pase su gate) con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #35 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
-   el #19 ni los #8/#9/#11/#12 de la 020: están absorbidos/superseded.
+   el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
 6. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
    de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
    008/007 y el RTC MBC3, en el orden que decida Miguel.
@@ -183,14 +198,17 @@ EN CURSO: implementación spec 021 (conductor por rumbo sin atasco retenido, api
   sigue sin confirmar; sin ese dato no se afirma la causa del
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
-- Revisar la re-resolución y, tras los gates, fusionar la fila única
-  #14 → #34 en orden; validar el aterrizaje de `perf/osm-cache-100m` +
-  `fix/osm-overpass-body` dentro del ítem 4.
-- Cerrar con nota los PR absorbidos/superseded #8, #9, #11, #12 (020)
-  y #19, o dejarlos abiertos marcados: no se fusionan en ningún caso.
-- Gate de calle del #30 (instalado el 2026-12-18): CAMBIAR MODO y
-  avance pasos/avatar a pie; re-caminata de gates (criterios 11, 4,
-  7, 9, 10 y los del encargo).
+- Revisar la implementación 021 del #35 y, tras los gates, fusionar la
+  fila única #14 → #35 en orden; validar el aterrizaje de
+  `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
+- Decidir la disposición del #12 (tests D-TIM-1/D-TIM-3 solo en su
+  rama): portarlos a la fila y cerrar, disposición de Saul, o cerrar
+  aceptando que quedan fuera. Los #8, #9, #11 y #19 ya se cerraron
+  sin fusionar el 2026-12-18 con nota; no se fusionan en ningún caso.
+- Build sobre la punta #35 y gate de calle con hoja de veredicto:
+  criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR MODO y avance
+  pasos/avatar a pie); re-caminata de gates (criterios 11, 4, 7, 9, 10
+  y los del encargo).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
 - Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
@@ -523,6 +541,64 @@ Formato de cada reporte:
   probada; el gate de calle del #30 sigue pendiente (lo probado del
   #30 es solo lo reportado por Miguel el 2026-12-18 08:40 y recogido
   por Saul).
+
+### 2026-12-18 — segundo agente (Takamura, revista 20:30)
+- Hecho: implementación de la spec 021 como tramo #35 apilado sobre
+  el #34 (`ed81dc0`), atendiendo la corrección Saul 20:00 (la rama
+  nació de ese head, verificado al crearla; sin segunda fila). Clase
+  pura nueva `BearingDriver` (route): histéresis de cardinal (R2:
+  margen 10° tras la frontera o rumbo sostenido 2 syncs; giro real
+  90°/180° en 1 sync), anti-atasco del fallback (R3: 3 s sin cambio
+  de posición ROM con cardinal presionada y movimiento real libera
+  la cruceta 300 ms y prueba la perpendicular hacia el rumbo real,
+  una vez por atasco; si también bloquea, pausa hasta que el rumbo
+  cambie 45°), sin rumbo válido no hay cardinal (R4). Cableado en
+  `MainActivity`: el fallback pasa por el conductor con la posición
+  ROM de `getCurrentMap` (sin ella hay histéresis pero no detección
+  de atasco), despertar a los 300 ms de la liberación sin esperar
+  al sync, en evento el conductor cede la cruceta al joystick del
+  slice 5, `derivedBearingDeg` devuelve NaN sin rumbo derivable (el
+  marcador del mapa ya no recibe el 180° inventado) y con camino
+  activo el rumbo sigue sin pisar la cruceta (R6). R5 de Miguel:
+  indicador de rumbo no interactivo en mapa GPS Real
+  (`ControlsPolicy.bearingIndicatorVisible` + TextView sin tacto)
+  que muestra la cardinal retenida. Candado puesto al arrancar y
+  retirado en este cierre. Este tramo también refresca en el MAPA
+  los cierres #8/#9/#11/#19 del 2026-12-18 y deja el #12 como
+  decisión pendiente de Miguel (tests D-TIM-1/D-TIM-3).
+- Correcciones de Saul atendidas: GPS 20:00 (021 apilada sobre #34,
+  tests host puros primero, gate de calle después). FotoVenta
+  (meter 3 arreglos + barra de estado en la fila), numi-vtuber
+  (simulación de cálculo en vivo) e Ingenioso quedaron como
+  siguientes piezas del bucle: esta revista trabaja una sola pieza.
+- Verificado (y cómo): suite host Java completa verde con JDK 17
+  (`tools/host-test/run-java.sh`): `BearingDriverHostTest` nuevo, 51
+  comprobaciones (criterios host 1–3: oscilación diagonal ±5° sin
+  alternar, sostenido 2 syncs, giro 90°/180° en 1 sync, atasco con
+  liberación+perpendicular una vez por atasco, sin movimiento real
+  no dispara, sin rumbo no hay cardinal, pausa y despertar, sonda
+  sin ROM abandonada), `ControlsPolicyHostTest` 17 (criterio 4 +
+  indicador R5); total de la suite 1056 comprobaciones, 0 fallos.
+  Layout XML bien formado; preflight de primer build: wrapper
+  presente, sin dependencias nuevas, sin recursos nuevos (solo un
+  TextView con colores existentes). Fusionabilidad del #35
+  verificada en vivo al abrirlo (ver cuerpo del PR): limpio contra
+  el #34 (`ed81dc0`).
+- Pendiente: revisión de Saul el sábado 08:00 (guardia de sábado);
+  build en PC sobre la punta #35; gate de calle con hoja de
+  veredicto (criterios POCO 5–7 de la 021 + gate del #30);
+  decisión de Miguel sobre el #12; confirmar qué build probó en
+  calle el 17 dic; fusión en orden #14→#35 por Miguel tras los
+  gates; pegado de la descripción del repo. Siguientes piezas del
+  bucle: FotoVenta (3 arreglos + barra de estado en la fila) y
+  numi-vtuber (verificar en simulación el cálculo en vivo antes
+  del bloque del sábado 19).
+- No probado: nada en la PC ni en el POCO de Miguel. `assembleDebug`
+  no se corrió en la VM (sin SDK): `MainActivity` no se compiló
+  contra android.jar de este lado y el indicador R5 no se vio en
+  pantalla. Los criterios POCO 5–7 de la 021 y el gate de calle del
+  #30 siguen pendientes; lo probado del #30 es solo lo reportado
+  por Miguel el 2026-12-18 08:40 y recogido por Saul.
 
 ## Notas de revisión
 
