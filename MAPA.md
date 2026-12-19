@@ -142,7 +142,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: registrar decisión R5/021 de Miguel (2026-12-18 18:55 CST) en MAPA/README, tramo docs sobre #33 — segundo agente — 2026-12-18
+(Sin candado: registro de la decisión R5/021 del 2026-12-18 cerrado en este tramo #34; la implementación de la 021 arranca en la revista 20:30 del 2026-12-18 con su propio candado.)
 
 ## Siguiente paso
 
