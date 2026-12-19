@@ -54,6 +54,20 @@ public final class ControlsPolicy {
     }
 
     /**
+     * Indicador de rumbo no interactivo (spec 021, R5 aprobada por
+     * Miguel el 2026-12-18): en mapa GPS Real con fix y sin evento
+     * el joystick no se ve ni se mueve con el GPS; en su lugar va
+     * un indicador que muestra la cardinal retenida por el
+     * conductor por rumbo, para que cada atasco deje evidencia
+     * visible en la caminata. No recibe tacto: en eventos manda el
+     * joystick (slice 5) y en Sofa el joystick es el control.
+     */
+    public static boolean bearingIndicatorVisible(boolean sofaMode, boolean hasGpsFix,
+                                          boolean needsInput) {
+        return !sofaMode && hasGpsFix && !needsInput;
+    }
+
+    /**
      * Enrutado del tacto del joystick. En Sofa mueve mapa + cruceta
      * (comportamiento historico). En GPS Real con evento solo cruceta:
      * nunca toca la posicion simulada ni el podometro. En GPS Real en
