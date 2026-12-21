@@ -216,7 +216,12 @@ public class IllustratedMapRenderer {
             if (sc.triangles > 0) {
                 sceneBuffer.position(0);
                 GLES20.glUniform2f(scaleLoc, scaleX, scaleY);
-                GLES20.glUniform2f(offsetLoc, (float) (-dxM * scaleX), (float) (dyM * scaleY));
+                // Correccion 022 (revista 2026-12-21 14:30): el offset Y llevaba
+                // +dyM heredado del raster Y-sur sobre la escena Y-norte y el
+                // punto de camara no proyectaba al centro (0,0). Con -dyM la
+                // proyeccion es la de IllustratedMap.projectToNdc (invariante
+                // en host test): camara -> (0,0), norte -> arriba.
+                GLES20.glUniform2f(offsetLoc, (float) (-dxM * scaleX), (float) (-dyM * scaleY));
                 GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT,
                         false, stride, sceneBuffer);
                 sceneBuffer.position(2);
