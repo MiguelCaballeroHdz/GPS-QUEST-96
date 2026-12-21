@@ -66,6 +66,15 @@ public class IllustratedMapRenderer {
     private volatile double sceneLon = 0.0;
     private volatile IllustratedMap.Scene scene = null;
     private volatile float zoom = 1.0f; // zoom UI (cromo, no contenido)
+
+    // Spec 022: punto siguiente a resaltar. Lo publica MainActivity
+    // (hilo UI) desde la guía; el hilo GL lo dibuja por frame con la
+    // cámara viva, así el marcador no puede congelarse solo.
+    private volatile boolean nextActive = false;
+    private volatile double nextLat = 0.0;
+    private volatile double nextLon = 0.0;
+    private volatile double nextRadiusM = 0.0;
+    private FloatBuffer nextBuffer = null;
     private volatile int surfW = 0;
     private volatile int surfH = 0;
 
@@ -157,6 +166,20 @@ public class IllustratedMapRenderer {
         return zoom;
     }
 
+    /**
+     * Publica el punto siguiente a resaltar (spec 022, hilo UI →
+     * hilo GL por volatile). {@code active} false = sin marcador
+     * (sin ruta o ruta terminada). El radio es el efectivo de la
+     * geovalla: el anillo dibujado es donde hay que entrar.
+     */
+    public void setNextPoint(double lat, double lon, double radiusM,
+            boolean active) {
+        nextLat = lat;
+        nextLon = lon;
+        nextRadiusM = radiusM;
+        nextActive = active;
+    }
+
     /** Lado de la unidad de escala (8 m) en píxeles (misma fórmula que el raster). */
     public float cellPixels() {
         if (surfW <= 0 || surfH <= 0) return 0f;
@@ -216,11 +239,12 @@ public class IllustratedMapRenderer {
             if (sc.triangles > 0) {
                 sceneBuffer.position(0);
                 GLES20.glUniform2f(scaleLoc, scaleX, scaleY);
-                // Correccion 022 (revista 2026-12-21 14:30): el offset Y llevaba
-                // +dyM heredado del raster Y-sur sobre la escena Y-norte y el
-                // punto de camara no proyectaba al centro (0,0). Con -dyM la
-                // proyeccion es la de IllustratedMap.projectToNdc (invariante
-                // en host test): camara -> (0,0), norte -> arriba.
+                // Spec 022: el offset Y va negativo como el X. Con el
+                // signo anterior (heredado del raster, cuya rejilla
+                // era Y-sur) el punto de la cámara no proyectaba a
+                // (0,0) y la escena se desplazaba el doble de lo
+                // caminado en Y; la proyección pura de IllustratedMap
+                // fija el invariante y su host test lo vigila.
                 GLES20.glUniform2f(offsetLoc, (float) (-dxM * scaleX), (float) (-dyM * scaleY));
                 GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT,
                         false, stride, sceneBuffer);
@@ -229,6 +253,8 @@ public class IllustratedMapRenderer {
                         false, stride, sceneBuffer);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, sc.triangles * 3);
             }
+            // Spec 022: marcador del punto siguiente sobre la escena.
+            drawNextPoint(sc, lat, lon, w, h, scaleX, scaleY, dxM, dyM);
             GLES20.glDisableVertexAttribArray(posLoc);
             GLES20.glDisableVertexAttribArray(colorLoc);
             return true;
@@ -236,6 +262,76 @@ public class IllustratedMapRenderer {
             Log.w(TAG, "Draw de mapa omitido", t);
             return false;
         }
+    }
+
+    /**
+     * Dibuja el marcador del punto siguiente (spec 022, hilo GL).
+     * Dentro de pantalla: disco + pulso + anillo de geovalla en
+     * metros de escena con los mismos uniforms de la escena, así
+     * cae exactamente sobre su nodo. Fuera de pantalla: disco
+     * pegado al borde en la dirección del punto (posición derivada
+     * del mapa por la proyección pura, sin flecha de rumbo). Todo
+     * se recalcula por frame desde la cámara viva: el marcador no
+     * puede quedarse congelado apuntando a un sitio viejo.
+     */
+    private void drawNextPoint(IllustratedMap.Scene sc, double lat,
+            double lon, int w, int h, float scaleX, float scaleY,
+            double dxM, double dyM) {
+        if (!nextActive) return;
+        double[] ndc = IllustratedMap.projectToNdc(nextLat, nextLon,
+                lat, lon, sc.centerLat, sc.centerLon, w, h, zoom);
+        final int stride = FLOATS_PER_VERTEX * 4;
+        if (IllustratedMap.insideViewport(ndc[0], ndc[1])) {
+            double cosLat = Math.cos(Math.toRadians(sc.centerLat));
+            double mx = (nextLon - sc.centerLon)
+                    * IllustratedMap.METERS_PER_DEG * cosLat;
+            double my = (nextLat - sc.centerLat)
+                    * IllustratedMap.METERS_PER_DEG;
+            float phase = (System.currentTimeMillis() % 1600L) / 1600f;
+            float[] verts = IllustratedMap.buildNextPointVerts(
+                    mx, my, nextRadiusM, phase);
+            if (!uploadNext(verts)) return;
+            GLES20.glUniform2f(scaleLoc, scaleX, scaleY);
+            GLES20.glUniform2f(offsetLoc, (float) (-dxM * scaleX),
+                    (float) (-dyM * scaleY));
+            nextBuffer.position(0);
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT,
+                    false, stride, nextBuffer);
+            nextBuffer.position(2);
+            GLES20.glVertexAttribPointer(colorLoc, 4, GLES20.GL_FLOAT,
+                    false, stride, nextBuffer);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0,
+                    verts.length / FLOATS_PER_VERTEX);
+        } else {
+            float[] edge = IllustratedMap.clampToEdge(ndc[0], ndc[1]);
+            float aspect = (float) h / (float) w;
+            float[] verts = IllustratedMap.buildEdgeMarkerVerts(
+                    edge[0], edge[1], aspect);
+            if (!uploadNext(verts)) return;
+            GLES20.glUniform2f(scaleLoc, 1f, 1f);
+            GLES20.glUniform2f(offsetLoc, 0f, 0f);
+            nextBuffer.position(0);
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT,
+                    false, stride, nextBuffer);
+            nextBuffer.position(2);
+            GLES20.glVertexAttribPointer(colorLoc, 4, GLES20.GL_FLOAT,
+                    false, stride, nextBuffer);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0,
+                    verts.length / FLOATS_PER_VERTEX);
+        }
+    }
+
+    /** Sube los vértices del marcador al buffer dinámico (hilo GL). */
+    private boolean uploadNext(float[] verts) {
+        if (verts == null || verts.length == 0) return false;
+        if (nextBuffer == null || nextBuffer.capacity() < verts.length) {
+            nextBuffer = ByteBuffer.allocateDirect(verts.length * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        }
+        nextBuffer.clear();
+        nextBuffer.put(verts);
+        nextBuffer.position(0);
+        return true;
     }
 
     /** Sube la escena al buffer GL (hilo GL). */
