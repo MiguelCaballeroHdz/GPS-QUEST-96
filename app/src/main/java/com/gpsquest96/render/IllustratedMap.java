@@ -74,6 +74,11 @@ public final class IllustratedMap {
     public static final float[] C_ICON_DISC = {0.969f, 0.945f, 0.863f, 1f};
     public static final float[] C_NODE      = {0.949f, 0.761f, 0.188f, 1f};
     public static final float[] C_NODE_RING = {0.541f, 0.427f, 0.106f, 1f};
+    // Spec 022: punto siguiente. Magenta que no existe en la paleta
+    // pergamino (ni calles, ni parques, ni nodos ámbar): se distingue
+    // de un vistazo sin tapar la calle.
+    public static final float[] C_NEXT      = {0.878f, 0.114f, 0.376f, 1f};
+    public static final float[] C_NEXT_RING = {1.000f, 1.000f, 1.000f, 1f};
 
     /** Icono dibujado (geometría, sin texto) para un POI. */
     public enum IconKind {
@@ -249,6 +254,147 @@ public final class IllustratedMap {
         float[] verts = tris.toArray();
         return new Scene(verts, tris.triangles, centerLat, centerLon,
                 fills, streets, icons, nodeCount);
+    }
+
+    // ═══════════════════════════════════════════════════════
+    // Spec 022: proyección y marcador del punto siguiente.
+    // Todo puro (sin GL): el renderer solo sube los vértices.
+    // La proyección es la misma que aplica el shader de la escena
+    // (metros relativos al centro, escala por viewport+zoom y slide
+    // por la cámara), escrita una sola vez para que el marcador
+    // caiga exactamente sobre su nodo y el borde pegado salga de
+    // la posición en el mapa, nunca de una brújula.
+    // ═══════════════════════════════════════════════════════
+
+    /** Borde interior (NDC) donde se pega el marcador fuera de pantalla. */
+    public static final float EDGE_INSET_NDC = 0.90f;
+
+    /** Segmentos del anillo de geovalla del marcador. */
+    public static final int NEXT_RING_SEGMENTS = 32;
+
+    /**
+     * Proyecta un punto del mundo a NDC con la misma fórmula del
+     * shader de la escena. Invariante: el punto de la cámara proyecta
+     * a (0,0); un punto al norte de la cámara da Y positiva y uno al
+     * este X positiva (NDC: Y hacia arriba = norte).
+     *
+     * @return {ndcX, ndcY}
+     */
+    public static double[] projectToNdc(double lat, double lon,
+            double camLat, double camLon,
+            double centerLat, double centerLon,
+            int w, int h, float zoom) {
+        float cellPx = cellPixels(w, h, zoom);
+        if (cellPx <= 0f) return new double[]{0.0, 0.0};
+        double metersPerPx = SCALE_METERS / cellPx;
+        double scaleX = 2.0 / (w * metersPerPx);
+        double scaleY = 2.0 / (h * metersPerPx);
+        double cosLat = Math.cos(Math.toRadians(centerLat));
+        double dxM = (lon - camLon) * METERS_PER_DEG * cosLat;
+        double dyM = (lat - camLat) * METERS_PER_DEG;
+        return new double[]{dxM * scaleX, dyM * scaleY};
+    }
+
+    /** true si el NDC cae dentro del área visible (|x|≤1, |y|≤1). */
+    public static boolean insideViewport(double ndcX, double ndcY) {
+        return Math.abs(ndcX) <= 1.0 && Math.abs(ndcY) <= 1.0;
+    }
+
+    /**
+     * Pega un NDC fuera de pantalla al borde interior conservando la
+     * dirección desde el centro (clamp radial: el marcador queda en
+     * el lado hacia el que está el punto, sin flecha de rumbo). Un
+     * punto ya dentro se devuelve tal cual.
+     *
+     * @return {ndcX, ndcY} con max(|x|,|y|) ≤ {@link #EDGE_INSET_NDC}
+     */
+    public static float[] clampToEdge(double ndcX, double ndcY) {
+        double m = Math.max(Math.abs(ndcX), Math.abs(ndcY));
+        if (m <= EDGE_INSET_NDC) {
+            return new float[]{(float) ndcX, (float) ndcY};
+        }
+        double s = EDGE_INSET_NDC / m;
+        return new float[]{(float) (ndcX * s), (float) (ndcY * s)};
+    }
+
+    /**
+     * Vértices del marcador del punto siguiente en metros de escena
+     * (mismo espacio que los nodos de la escena): anillo de la
+     * geovalla (radio efectivo, tenue), anillo de pulso que crece y
+     * se apaga con {@code pulsePhase} (0..1), y disco magenta con
+     * anillo blanco sobre el nodo ámbar. El pulso es geometría por
+     * frame: si el frame se congela, el marcador se congela con el
+     * mapa entero, nunca miente solo.
+     */
+    public static float[] buildNextPointVerts(double nodeXM, double nodeYM,
+            double radiusM, float pulsePhase) {
+        Tris tris = new Tris();
+        float phase = pulsePhase - (float) Math.floor(pulsePhase);
+        // Anillo de geovalla: dónde hay que entrar para avanzar.
+        if (radiusM > 0) {
+            float[] ring = {C_NEXT[0], C_NEXT[1], C_NEXT[2], 0.35f};
+            addRing(tris, nodeXM, nodeYM, radiusM, 2.0, ring,
+                    NEXT_RING_SEGMENTS);
+        }
+        // Pulso: anillo que nace en el disco y se apaga al crecer.
+        double pulseR = NODE_RADIUS_M * 1.4 + phase * NODE_RADIUS_M * 1.6;
+        float[] pulse = {C_NEXT[0], C_NEXT[1], C_NEXT[2],
+                0.55f * (1f - phase)};
+        addRing(tris, nodeXM, nodeYM, pulseR, 2.5, pulse, DISC_SEGMENTS * 2);
+        // Disco: anillo blanco + centro magenta, más grande que el
+        // nodo ámbar para taparlo sin tapar la calle.
+        addDisc(tris, nodeXM, nodeYM, NODE_RADIUS_M + 3.0, C_NEXT_RING);
+        addDisc(tris, nodeXM, nodeYM, NODE_RADIUS_M + 0.5, C_NEXT);
+        return tris.toArray();
+    }
+
+    /**
+     * Vértices del marcador pegado al borde, en NDC de pantalla: disco
+     * magenta con anillo blanco centrado en ({@code ndcX},{@code ndcY}).
+     * {@code aspect} = alto/ancho del viewport para que el disco se
+     * vea redondo en píxeles.
+     */
+    public static float[] buildEdgeMarkerVerts(float ndcX, float ndcY,
+            float aspect) {
+        Tris tris = new Tris();
+        float ry = 0.038f;
+        float rx = ry * aspect;
+        addDiscNdc(tris, ndcX, ndcY, rx * 1.35f, ry * 1.35f, C_NEXT_RING);
+        addDiscNdc(tris, ndcX, ndcY, rx, ry, C_NEXT);
+        return tris.toArray();
+    }
+
+    /** Anillo (corona) de radio {@code r} y grosor {@code widthM}. */
+    static void addRing(Tris tris, double cx, double cy, double r,
+            double widthM, float[] color, int segments) {
+        double rIn = Math.max(0.0, r - widthM / 2.0);
+        double rOut = r + widthM / 2.0;
+        double step = 2.0 * Math.PI / segments;
+        for (int i = 0; i < segments; i++) {
+            double a0 = i * step;
+            double a1 = (i + 1) * step;
+            tris.quad(
+                    cx + Math.cos(a0) * rIn, cy + Math.sin(a0) * rIn,
+                    cx + Math.cos(a0) * rOut, cy + Math.sin(a0) * rOut,
+                    cx + Math.cos(a1) * rOut, cy + Math.sin(a1) * rOut,
+                    cx + Math.cos(a1) * rIn, cy + Math.sin(a1) * rIn,
+                    color);
+        }
+    }
+
+    /** Disco elíptico en NDC (para el marcador de borde). */
+    static void addDiscNdc(Tris tris, float cx, float cy,
+            float rx, float ry, float[] color) {
+        int segments = DISC_SEGMENTS * 2;
+        double step = 2.0 * Math.PI / segments;
+        for (int i = 0; i < segments; i++) {
+            double a0 = i * step;
+            double a1 = (i + 1) * step;
+            tris.tri(cx, cy,
+                    cx + Math.cos(a0) * rx, cy + Math.sin(a0) * ry,
+                    cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry,
+                    color);
+        }
     }
 
     /** ¿El punto cae dentro de la ventana de recorte? */
