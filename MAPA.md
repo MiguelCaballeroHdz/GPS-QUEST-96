@@ -23,7 +23,8 @@ siempre (decisión 2026-11-10).
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37 → #39. El #39 (sesión GPS
+  #33 → #34 → #35 → #36 → #37 → #39 → #40. El #40 es solo
+  documentación (el gate pasa al build #39). El #39 (sesión GPS
   2026-12-21 06:00, Saul) corrige la inversión norte-sur del
   joystick en Modo Sofá: el cableado sumaba +y a la latitud con
   y positivo hacia abajo, así que empujar arriba caminaba el
@@ -210,16 +211,20 @@ EN CURSO: asentar gate sobre build #39 (docs) — segundo agente — 2026-12-21
    SUCCESSFUL; interior en verde salvo los puntos que exigen
    fix real). La compilación Android quedó verificada en ese
    build.
-2. Gate de calle en el POCO con hoja de veredicto sobre el build
-   ya instalado (`014eab2`; si Saul corrige la punta, recompilar
-   antes): criterios POCO 5–7 de la spec 021 (sin atasco > 3 s
-   junto a árboles/NPC, giro 90°/180° retoma sin tocar pantalla,
-   sin joystick en mapa GPS Real e indicador visible con fix,
-   controles en combate que se ocultan solos, fps/underruns/
-   canales) y el gate del #30 (CAMBIAR MODO y avance de
-   pasos/avatar a pie). La caminata del domingo 2026-12-20
-   16:00–17:00 no dejó veredicto al chequeo 20:30: se
-   reprograma a la siguiente ventana con luz que Miguel elija.
+2. Build en PC sobre la punta #39 `30cc59a` e instalar antes de
+   la caminata: el gate ya no corre sobre el instalado `014eab2`
+   porque tiene que juzgar el arreglo de Sofá del #39 (arriba =
+   norte). Gate de calle con hoja de veredicto: criterios POCO
+   5–7 de la spec 021 (sin atasco > 3 s junto a árboles/NPC, giro
+   90°/180° retoma sin tocar pantalla, sin joystick en mapa GPS
+   Real e indicador visible con fix, controles en combate que se
+   ocultan solos, fps/underruns/canales), gate del #30 (CAMBIAR
+   MODO y avance de pasos/avatar a pie) y en Sofá: empujar arriba
+   camina al norte y las 4 direcciones mueven el mapa en su
+   sentido. Ventana: comida del lunes 21 con luz (sol ~18:03).
+   Del video del 20 quedan dos preguntas para Miguel: si caminaba
+   en calle o estaba quieto/interior, y si en Sofá probó otra
+   dirección o empujaba contra la colisión.
 3. Hecho el 2026-12-19: Miguel decidió portar los tests
    D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
    `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
@@ -233,7 +238,7 @@ EN CURSO: asentar gate sobre build #39 (docs) — segundo agente — 2026-12-21
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #39 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #40 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
@@ -249,16 +254,17 @@ EN CURSO: asentar gate sobre build #39 (docs) — segundo agente — 2026-12-21
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
 - Revisar la implementación 021 del #35 y, tras los gates, fusionar la
-  fila única #14 → #37 en orden; validar el aterrizaje de
+  fila única #14 → #40 en orden; validar el aterrizaje de
   `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
 - Disposición del #12 resuelta el 2026-12-19: tests D-TIM-1/D-TIM-3
   portados en el tramo #36 y #12 cerrado sin fusionar con nota. Los
   #8, #9, #11 y #19 ya se cerraron sin fusionar el 2026-12-18 con
   nota; no se fusionan en ningún caso.
-- Gate de calle con hoja de veredicto sobre el build ya instalado
-  `014eab2` (el build ya verificó la noche del 19; la caminata del
-  domingo 20 no dejó veredicto al chequeo 20:30 y se reprograma
-  con luz): criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR
+- Build sobre la punta #39 `30cc59a` y gate de calle con hoja de
+  veredicto (el instalado `014eab2` ya no es el build del gate:
+  el #39 corrige el norte de Sofá y el gate lo juzga; caminata en
+  la comida del lunes 21 con luz): criterios POCO 5–7 de la 021,
+  norte de Sofá y gate del #30 (CAMBIAR
   MODO y avance pasos/avatar a pie); re-caminata de gates
   (criterios 11, 4, 7, 9, 10 y los del encargo).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
