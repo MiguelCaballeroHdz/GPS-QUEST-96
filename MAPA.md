@@ -23,7 +23,12 @@ siempre (decisión 2026-11-10).
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37 → #39. El #39 (sesión GPS
+  #33 → #34 → #35 → #36 → #37 → #39 → #40. El #40 (revista
+  08:30 del 2026-12-21, corrección Saul 08:00) es solo
+  documentación: asienta la fila hasta el #39, la punta de
+  código vigente y el build que manda para el gate de calle;
+  no toca la app, el build a compilar sigue siendo el del
+  #39 (`30cc59a`). El #39 (sesión GPS
   2026-12-21 06:00, Saul) corrige la inversión norte-sur del
   joystick en Modo Sofá: el cableado sumaba +y a la latitud con
   y positivo hacia abajo, así que empujar arriba caminaba el
@@ -73,8 +78,9 @@ siempre (decisión 2026-11-10).
   lo visto en Sofá; el resto espera su respuesta y la caminata
   con luz. El #30 ya está instalada en el POCO según
   el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
-  gate de calle sigue pendiente y se corre sobre el build del #35,
-  que incluye su código). El #18 (mapa del encargo de calle) y el
+  gate de calle sigue pendiente y se corre sobre el build del
+  #39, que incluye su código y la corrección de Sofá). El
+  #18 (mapa del encargo de calle) y el
   #10 (spec 019) ya se fusionaron por Miguel el 2026-12-15; `main`
   quedó en `393743c`. Los cuerpos de los PR intermedios citan la fila
   histórica de su momento: la vigente es esta.
@@ -210,16 +216,31 @@ EN CURSO: tramo docs #40 fila #39 y build de calle (corrección Saul 2026-12-21 
    SUCCESSFUL; interior en verde salvo los puntos que exigen
    fix real). La compilación Android quedó verificada en ese
    build.
-2. Gate de calle en el POCO con hoja de veredicto sobre el build
-   ya instalado (`014eab2`; si Saul corrige la punta, recompilar
-   antes): criterios POCO 5–7 de la spec 021 (sin atasco > 3 s
-   junto a árboles/NPC, giro 90°/180° retoma sin tocar pantalla,
-   sin joystick en mapa GPS Real e indicador visible con fix,
-   controles en combate que se ocultan solos, fps/underruns/
-   canales) y el gate del #30 (CAMBIAR MODO y avance de
-   pasos/avatar a pie). La caminata del domingo 2026-12-20
-   16:00–17:00 no dejó veredicto al chequeo 20:30: se
-   reprograma a la siguiente ventana con luz que Miguel elija.
+2. Build en PC sobre la punta de código #39 (`30cc59a`) e
+   instalar en el POCO: el build instalado `014eab2` ya no es
+   la punta de código, porque el #39 corrige la inversión
+   norte-sur de Sofá y el gate debe juzgar ese arreglo. El
+   #39 no toca Gradle ni recursos (diff de 5 archivos:
+   `ControlsPolicy`, cableado en `MainActivity`, su host
+   test, MAPA y README) y la cadena ya compiló en el #36;
+   `assembleDebug` del #39 no se afirma en VM. Después, gate
+   de calle en el POCO con hoja de veredicto y luz (la
+   ventana de comida del lunes 2026-12-21 sirve si Miguel la
+   elige): criterios POCO 5–7 de la spec 021 (sin atasco
+   > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar
+   pantalla, sin joystick en mapa GPS Real e indicador
+   visible con fix, controles en combate que se ocultan
+   solos, fps/underruns/canales), el gate del #30 (CAMBIAR
+   MODO y avance de pasos/avatar a pie) y en Sofá empujar
+   arriba/abajo/izquierda/derecha comprobando que el mapa
+   camina al norte/sur/oeste/este. La caminata del domingo
+   2026-12-20 16:00–17:00 no dejó veredicto al chequeo
+   20:30; su evidencia es el video de ese día (ver Estado).
+   Miguel responde si el video fue caminando en calle o
+   quieto/interior y si en Sofá empujó contra la colisión o
+   probó otra dirección: sin ese dato, el atasco en GPS Real
+   del video no cierra ni falla el gate (con PASOS fijo y
+   sin rumbo no hay cardinal por diseño).
 3. Hecho el 2026-12-19: Miguel decidió portar los tests
    D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
    `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
@@ -233,7 +254,7 @@ EN CURSO: tramo docs #40 fila #39 y build de calle (corrección Saul 2026-12-21 
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #39 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #40 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
