@@ -2,7 +2,9 @@
 
 > **Estado (2026-12-21):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36 → #37 → #39**. El #39 corrige la
+> #33 → #34 → #35 → #36 → #37 → #39 → #40**. El #40 es solo
+> documentación (revista 2026-12-21 08:30: fila y build del
+> gate asentados; la app es la del #39). El #39 corrige la
 > inversión norte-sur del joystick en Modo Sofá
 > (`ControlsPolicy.sofaStep`, host 17 → 24; sin probar en
 > PC/POCO). El #36 porta los tests D-TIM-1/D-TIM-3
@@ -25,11 +27,14 @@
 > el 2026-12-19 tras portar sus tests D-TIM-1/D-TIM-3 en el #36.
 > El #19, superseded por el #29, también se cerró sin
 > fusionar. El #18 y el #10 ya se fusionaron el 2026-12-15. La
-> punta de código es el **#35**; el #30 (fix «GPS apagado») ya está
+> punta de código es el **#39** (`30cc59a`, corrección Sofá
+> sobre la 021 del #35; sin probar en PC/POCO: el build a
+> compilar para el gate de calle es este); el #30 (fix «GPS
+> apagado») ya está
 > instalado en el POCO (reporte de Miguel 08:40 recogido por Saul:
 > arranque sin crash, caché reutilizada, sin la leyenda falsa «GPS
 > apagado», save sin intro; su gate de calle se corre sobre el
-> build del #35). Estado completo y siguiente paso:
+> build del #39). Estado completo y siguiente paso:
 > [`MAPA.md`](MAPA.md); registro vivo de sesiones:
 > [`ESTADO.md`](ESTADO.md). Nada de la cadena está probado en la
 > PC/POCO de Miguel salvo lo que el MAPA declara probado (gate capa
