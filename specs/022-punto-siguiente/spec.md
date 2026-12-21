@@ -48,3 +48,37 @@ siguiente ronda; Saul revisa; Miguel compila, prueba en POCO y fusiona.
 - Sin fix GPS, la distancia marca «—» y nada se congela en pantalla.
 - Host tests del cálculo distancia/geovalla/avance en verde; build en PC de
   Miguel + prueba en POCO antes de afirmar verificado.
+
+## Plan de implementación (Takamura, revista 2026-12-21 14:30)
+
+Decisiones que la spec dejaba al plan, para revisión de Saul:
+
+1. **Radio de geovalla:** el `radius_m` del nodo con mínimo de 30 m
+   (dentro del 25–40 m sugerido). Los nodos generados traen 15 m;
+   con precisión GPS urbana ese radio se puede rozar sin entrar.
+   Un nodo importado con radio mayor conserva el suyo. El anillo
+   dibujado en el mapa es ese radio efectivo.
+2. **Fuera de pantalla:** marcador pegado al borde interior (NDC
+   0.90) con clamp radial desde el centro: queda en el lado hacia
+   el que está el punto, derivado de la proyección del mapa en
+   cada frame. Sin flecha de rumbo y sin brújula: si el mapa se
+   mueve, el marcador de borde se mueve con él.
+3. **Índice de la guía vs `posicion` (spec 004):** la guía lleva
+   índice propio (`guia` en el JSON del progreso, campo opcional:
+   los progresos viejos arrancan la guía en `posicion`). La
+   geovalla de la 022 avanza el resaltado aunque el avatar esté
+   atascado; `posicion` y `resueltos[]` siguen con las reglas de
+   la 004 (consumo + destino). Sincronía: si `posicion` supera a
+   la guía, la guía sube; si hay re-enganche, la guía baja con
+   `posicion`. La guía nunca resuelve nodos.
+4. **Fix fiable y fresco:** la llegada exige precisión conocida y
+   ≤ radio efectivo; la distancia se muestra solo con fix de
+   ≤10 s de edad, si no «—». En Modo Sofá la posición es la del
+   mapa (simulada): la geovalla y la distancia se evalúan contra
+   ella, para que el gate de Sofá pruebe el resaltado en casa.
+5. **Corrección de proyección:** el offset Y del slide del mapa
+   ilustrado llevaba el signo del raster (rejilla Y-sur) sobre una
+   escena Y-norte: el punto de la cámara no proyectaba a (0,0).
+   Se corrige a negativo como el X, con la proyección pura y su
+   invariante en host test. Sin esto el marcador no podía caer
+   sobre su nodo al alejarse del centro de escena.
