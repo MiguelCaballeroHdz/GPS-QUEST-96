@@ -161,7 +161,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: tramo #36 de tests D-TIM-1/D-TIM-3 cerrado el 2026-12-19; el #12 se cierra sin fusionar con nota.)
+EN CURSO: asentar build verificado #35/#36 (docs) — segundo agente — 2026-12-20
 
 ## Siguiente paso
 
