@@ -19,11 +19,12 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-19)
+## Estado actual (2026-12-20)
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36. El #36 porta los tests D-TIM-1/D-TIM-3
+  #33 → #34 → #35 → #36 → #37. El #37 es solo documentación
+  (asienta el build verificado de la noche del 19). El #36 porta los tests D-TIM-1/D-TIM-3
   del #12 a `test_lr35902.cpp` (decisión de Miguel 2026-12-19) y
   cierra el #12 sin fusionarlo; solo toca tests host + MAPA/README,
   el código de la app es el del #35. El #31 es solo documentación (disposición 020/#19
@@ -38,8 +39,23 @@ siempre (decisión 2026-11-10).
   por rumbo puro con histéresis, anti-atasco y sin rumbo inventado,
   indicador R5 y host tests verdes; apilado sobre el #34
   (`ed81dc0`), sin abrir segunda fila. La punta de código pasa a
-  ser el #35 (el #36 no toca la app), **sin probar en PC/POCO** (host verde; build y gate
-  de calle pendientes). El #30 ya está instalada en el POCO según
+  ser el #35 (el #36 no toca la app). **Build verificado la noche
+  del 2026-12-19 (Proyecto 2 de la corrida APK de Miguel, reporte de
+  opencode pegado por Miguel):** punta #36 `014eab2` compilada e
+  instalada en el POCO (v0.1.0), C++ 282/282 (mmu 34, sav 18,
+  cgb_ppu 76, lr35902 83 con D-TIM-1/D-TIM-3, wildtable 71) y Java
+  958/958; arranque sin crash y mapa con caché OSM reutilizada en
+  interior. `test_collision.exe` no se ejecutó: el Control de
+  aplicaciones de Windows lo bloqueó, sin conteo (no es fallo del
+  juego; no apagar esa protección por un test de host). El indicador
+  de rumbo y la transición de controles no se pudieron verificar en
+  interior sin fix GPS real (joystick visible e indicador ausente
+  por diseño, sin ubicación simulada; un fix simulado valida la
+  pantalla, no el conductor en calle) y los controles en evento
+  quedaron parciales (menú START/A/B sin crash, transición no
+  comprobable sin fix). El gate de calle sigue pendiente: la
+  caminata del domingo 20 16:00 no dejó veredicto al chequeo de las
+  20:30 y se reprograma con luz. El #30 ya está instalada en el POCO según
   el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
   gate de calle sigue pendiente y se corre sobre el build del #35,
   que incluye su código). El #18 (mapa del encargo de calle) y el
@@ -174,14 +190,18 @@ EN CURSO: asentar build verificado #35/#36 (docs) — segundo agente — 2026-12
    el sync ya no suelta la cruceta del joystick cada segundo.
    Guardia de sábado: silencio hasta las 15:00 salvo urgencia
    real (bloque VTuber desde las 20:00 protegido).
-2. Build en PC sobre la punta #35 y gate de calle en el POCO con
-   hoja de veredicto: criterios POCO 5–7 de la spec 021 (sin atasco
-   > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar
-   pantalla, sin joystick en mapa GPS Real y controles en combate
+2. Build hecho la noche del 19 sobre la punta #36 `014eab2` (ver
+   Estado): compilación Android verificada en la PC de Miguel e
+   instalado en el POCO. Sigue el gate de calle con hoja de
+   veredicto: criterios POCO 5–7 de la spec 021 (indicador visible
+   sin joystick con fix real, sin atasco > 3 s junto a árboles/NPC,
+   giro 90°/180° retoma sin tocar pantalla, controles en combate
    que se ocultan solos, fps/underruns/canales) y el gate del #30
-   (CAMBIAR MODO y avance de pasos/avatar a pie; el #35 incluye su
-   código). `MainActivity` no se compiló contra android.jar en la
-   VM: la compilación Android se verifica en este build.
+   (CAMBIAR MODO y avance de pasos/avatar a pie). La caminata del
+   domingo 20 16:00 no dejó veredicto al chequeo de las 20:30: se
+   reprograma con luz (siguiente ventana propuesta: comida del
+   lunes 21). No se cierra el gate con interior ni con fix
+   simulado.
 3. Hecho el 2026-12-19: Miguel decidió portar los tests
    D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
    `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
@@ -195,7 +215,7 @@ EN CURSO: asentar build verificado #35/#36 (docs) — segundo agente — 2026-12
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #36 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #37 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
@@ -211,16 +231,19 @@ EN CURSO: asentar build verificado #35/#36 (docs) — segundo agente — 2026-12
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
 - Revisar la implementación 021 del #35 y, tras los gates, fusionar la
-  fila única #14 → #36 en orden; validar el aterrizaje de
+  fila única #14 → #37 en orden; validar el aterrizaje de
   `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
 - Disposición del #12 resuelta el 2026-12-19: tests D-TIM-1/D-TIM-3
   portados en el tramo #36 y #12 cerrado sin fusionar con nota. Los
   #8, #9, #11 y #19 ya se cerraron sin fusionar el 2026-12-18 con
   nota; no se fusionan en ningún caso.
-- Build sobre la punta #35 y gate de calle con hoja de veredicto:
-  criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR MODO y avance
-  pasos/avatar a pie); re-caminata de gates (criterios 11, 4, 7, 9, 10
-  y los del encargo).
+- Gate de calle con hoja de veredicto (build #36 `014eab2` ya
+  instalado): criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR
+  MODO y avance pasos/avatar a pie); la caminata del domingo 20 no
+  dejó veredicto y se reprograma con luz. Re-caminata de gates
+  (criterios 11, 4, 7, 9, 10 y los del encargo). `test_collision.exe`
+  quedó sin ejecutar por el Control de aplicaciones de Windows:
+  Saul decide si lo quiere corrido.
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
 - Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
