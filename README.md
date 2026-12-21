@@ -1,8 +1,8 @@
 # GPS Quest '96
 
-> **Estado (2026-12-19):** fila de fusión única vigente: **#14 → #15 →
+> **Estado (2026-12-20):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36**. El #36 porta los tests D-TIM-1/D-TIM-3
+> #33 → #34 → #35 → #36 → #37**. El #36 porta los tests D-TIM-1/D-TIM-3
 > del #12 a la fila (solo tests host + MAPA/README; la app es la
 > del #35). El #31 es solo documentación sobre el #30; el
 > #32 es la **spec 021** (conductor por rumbo GPS sin atasco
@@ -12,8 +12,10 @@
 > rumbo no interactivo** en mapa GPS Real; el #35 es la
 > **implementación de la 021** (revista 20:30 del 2026-12-18:
 > histéresis de cardinal, anti-atasco del fallback, sin rumbo
-> inventado e indicador R5, con host tests verdes; sin probar en
-> PC/POCO, gate de calle pendiente). La spec 020 está **absorbida**
+> inventado e indicador R5, con host tests verdes; build
+> verificado en PC/POCO la noche del 2026-12-19 sobre la punta
+> #36 —interior en verde, gate de calle pendiente—); el #37 es
+> solo documentación de ese estado. La spec 020 está **absorbida**
 > en la fila (sus slices 1–4 se fusionaron en `004-slice-5`,
 > ancestro de la cadena): los PR #8, #9 y #11 se cerraron sin
 > fusionar el 2026-12-18 con nota, y el #12 se cerró sin fusionar
@@ -29,8 +31,10 @@
 > [`ESTADO.md`](ESTADO.md). Nada de la cadena está probado en la
 > PC/POCO de Miguel salvo lo que el MAPA declara probado (gate capa
 > 1, la instalación del #29 del 2026-12-15, la prueba de calle del
-> 17 dic sobre un build aún sin confirmar y la instalación del #30
-> del 2026-12-18 sin gate de calle).
+> 17 dic sobre un build aún sin confirmar, la instalación del #30
+> del 2026-12-18 sin gate de calle y el build del #36 instalado
+> el 2026-12-19 con interior verificado y gate de calle
+> pendiente).
 
 Juego Android retro de 8 bits a color en el mundo real: caminas tu ciudad
 real sobre un mapa ilustrado estilo pergamino (datos OSM reales, caché
