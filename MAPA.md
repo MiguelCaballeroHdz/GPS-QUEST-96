@@ -21,6 +21,9 @@ siempre (decisión 2026-11-10).
 
 ## Estado actual (2026-12-19)
 
+EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 2026-12-20
+
+
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
   #33 → #34 → #35 → #36. El #36 porta los tests D-TIM-1/D-TIM-3
