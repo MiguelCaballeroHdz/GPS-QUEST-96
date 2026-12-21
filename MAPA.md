@@ -23,7 +23,7 @@ siempre (decisión 2026-11-10).
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37 → #38. El #38 (sesión GPS
+  #33 → #34 → #35 → #36 → #37 → #39. El #39 (sesión GPS
   2026-12-21 06:00, Saul) corrige la inversión norte-sur del
   joystick en Modo Sofá: el cableado sumaba +y a la latitud con
   y positivo hacia abajo, así que empujar arriba caminaba el
@@ -68,7 +68,7 @@ siempre (decisión 2026-11-10).
   >0,5 m/s en `syncAvatarToRealGps`): eso no cierra ni falla el
   gate de calle sin saber si caminaba en calle o estaba
   quieto/interior, ni si en Sofá empujó contra la colisión o
-  probó otra dirección. La inversión N-S de Sofá del #38 sí es
+  probó otra dirección. La inversión N-S de Sofá del #39 sí es
   bug de código verificado en host y puede explicar parte de
   lo visto en Sofá; el resto espera su respuesta y la caminata
   con luz. El #30 ya está instalada en el POCO según
@@ -233,7 +233,7 @@ siempre (decisión 2026-11-10).
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #38 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #39 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.

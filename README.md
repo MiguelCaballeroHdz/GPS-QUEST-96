@@ -2,7 +2,7 @@
 
 > **Estado (2026-12-21):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36 → #37 → #38**. El #38 corrige la
+> #33 → #34 → #35 → #36 → #37 → #39**. El #39 corrige la
 > inversión norte-sur del joystick en Modo Sofá
 > (`ControlsPolicy.sofaStep`, host 17 → 24; sin probar en
 > PC/POCO). El #36 porta los tests D-TIM-1/D-TIM-3
