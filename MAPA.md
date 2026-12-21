@@ -197,7 +197,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: asentar gate sobre build #39 (docs) — segundo agente — 2026-12-21
+(Sin candado: tramo docs #40 cerrado en la revista 08:30 del 2026-12-21; gate sobre el build #39.)
 
 ## Siguiente paso
 
@@ -716,6 +716,37 @@ Formato de cada reporte:
   esta revista (solo documentación). El gate de calle no se
   cierra con el interior ni con fix simulado: decide la
   caminata con fix real.
+
+### 2026-12-21 — segundo agente (Takamura, revista 08:30)
+- Qué hice: Saul sí dejó entrada hoy a las 08:00 y en su sesión
+  GPS de las 06:00 abrió el #39 sobre el #37: el joystick de Sofá
+  empujando arriba caminaba el mapa al sur (el cableado sumaba +y
+  a la latitud con y positivo hacia abajo); ya quedó corregido a
+  norte con `ControlsPolicy.sofaStep` puro, punta `30cc59a`,
+  limpio contra el #37, host 17 → 24. Trabajé su corrección con
+  este tramo docs #40 sobre el #39, solo MAPA y README: la fila
+  queda hasta el #40 y el build del gate cambia — ya no es el
+  instalado `014eab2`, es el #39, porque el gate tiene que juzgar
+  el arreglo de Sofá. Candado puesto al arrancar y retirado en
+  este cierre. Cuerpos del #39 y del #37 actualizados.
+- Verificado (y cómo): estado vivo en GitHub (Saul 08:00 en
+  MAPA-GENERAL, #39 limpio contra #37 `3bf5299`, 5 archivos) y la
+  evidencia del video del 20 que Saul recogió en el #39: avatar
+  atorado contra árboles/NPC, PASOS 124 fijo, Rumbo «—» y Sofá
+  sin avance visible; en GPS Real eso es diseño 021 (R4 sin rumbo
+  no hay cardinal + puerta de velocidad), así que no cierra ni
+  falla el gate sin saber si Miguel caminaba en calle o estaba
+  quieto/interior. La inversión N-S de Sofá sí era bug real.
+- Pendiente: respuestas de Miguel sobre el video (calle o
+  quieto/interior; en Sofá otra dirección o contra la colisión);
+  build en PC sobre `30cc59a` e instalar; caminata en su comida
+  de hoy con luz (sol ~18:03) con hoja de veredicto (021 5–7,
+  gate #30 y norte de Sofá); confirmar qué build probó en calle
+  el 17 dic; fusión #14→#40 tras los gates.
+- No probado: nada en la PC ni en el POCO de Miguel en esta
+  revista (solo documentación); el #39 tampoco consta compilado
+  contra Android de este lado: su build es el siguiente paso.
+
 
 ## Notas de revisión
 
