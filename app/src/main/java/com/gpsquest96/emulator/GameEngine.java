@@ -17,6 +17,7 @@ import com.gpsquest96.route.Route;
 import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteFormatException;
 import com.gpsquest96.route.RouteNode;
+import com.gpsquest96.route.NextPointGuide;
 import com.gpsquest96.route.RouteProgress;
 import com.gpsquest96.route.RouteValidator;
 import com.gpsquest96.route.SafeModeGuard;
@@ -125,6 +126,9 @@ public class GameEngine {
     // de solo lectura). La ruta y el archivo los pone MainActivity con
     // setRoute(); por defecto no hay ruta activa y no se evalúa nada.
     private volatile RouteProgress routeProgress;
+    // Spec 022: guía del punto siguiente (resaltado + geovalla). Vive
+    // junto al progreso; su índice se persiste en el campo `guia`.
+    private volatile NextPointGuide nextPointGuide;
     private java.io.File routeProgressFile;
     private RouteValidator.RomSnapshot lastRomSnapshot;
     private int lastEvaluatedFixCount = -1;
@@ -653,8 +657,14 @@ public class GameEngine {
             }
         }
 
-        if (!outcome.changed) return;
-        Log.i(TAG, outcome.formatLog());
+        // Spec 022: la guía se sincroniza con `posicion` (re-enganche
+        // la baja, el avance la sube) y avanza por geovalla con este
+        // fix si es fiable. Corre aunque `posicion` no cambie: con el
+        // avatar atascado el resaltado igual salta al entrar al radio.
+        boolean guideChanged = advanceGuideOnRealFix(outcome, real);
+
+        if (!outcome.changed && !guideChanged) return;
+        if (outcome.changed) Log.i(TAG, outcome.formatLog());
         // 019 slice 4 (M1): primero a disco, despues se anuncia. Si
         // guardar falla, la resolucion queda en cola sin anunciar y
         // persistRouteProgress reintentara en el siguiente fix.
@@ -663,7 +673,62 @@ public class GameEngine {
         }
         persistRouteProgress(outcome.resolvedIndex >= 0
                 ? "checkpoint nodo " + outcome.resolvedIndex
-                : "cambio de posicion");
+                : (guideChanged && !outcome.changed
+                        ? "guia punto siguiente" : "cambio de posicion"));
+    }
+
+    /**
+     * Spec 022: sincroniza la guía con el paso del progreso y la
+     * evalúa contra la geovalla con el fix real recién procesado.
+     * La llegada exige fix fiable (precisión conocida y ≤ radio
+     * efectivo); un fix impreciso no mueve la meta. Deja el índice
+     * nuevo en el progreso para que el guardado atómico de siempre
+     * lo lleve a disco.
+     *
+     * @return true si el índice de la guía cambió
+     */
+    private boolean advanceGuideOnRealFix(RouteProgress.Outcome outcome,
+            double[] real) {
+        NextPointGuide guide = nextPointGuide;
+        if (guide == null || routeProgress == null) return false;
+        boolean changed = guide.syncWithProgress(
+                routeProgress.getPosition(), outcome.reengagedFrom >= 0);
+        com.gpsquest96.route.RouteNode node = guide.nextNode();
+        boolean reliable = node != null && NextPointGuide
+                .isReliableForArrival(controlModeManager.getRealAccuracyM(), node);
+        NextPointGuide.Result result =
+                guide.onPlayerPosition(real[0], real[1], reliable);
+        if (result.advanced) Log.i(TAG, result.formatLog());
+        changed = changed || result.advanced;
+        if (changed) routeProgress.setGuideIndex(guide.guideIndex());
+        return changed;
+    }
+
+    /**
+     * Spec 022: evalúa la guía contra la posición simulada de Modo
+     * Sofá (la del mapa, que el jugador mueve con el joystick). En
+     * Sofá no hay sensor que pueda mentir: la posición es la del
+     * mapa y la geovalla avanza igual, para que el gate de Sofá
+     * pruebe el resaltado sin salir a la calle. Persiste si avanzó.
+     * La pausa segura no aplica: es una pausa de la ruta en GPS
+     * Real por avenidas, no del mapa de Sofá.
+     */
+    public void guideOnSimulatedPosition(double lat, double lon) {
+        NextPointGuide guide = nextPointGuide;
+        if (guide == null || routeProgress == null) return;
+        boolean changed = guide.syncWithProgress(
+                routeProgress.getPosition(), false);
+        NextPointGuide.Result result = guide.onPlayerPosition(lat, lon, true);
+        if (result.advanced) Log.i(TAG, result.formatLog());
+        changed = changed || result.advanced;
+        if (!changed) return;
+        routeProgress.setGuideIndex(guide.guideIndex());
+        persistRouteProgress("guia punto siguiente (sofa)");
+    }
+
+    /** Spec 022: guía del punto siguiente de la ruta activa, o null. */
+    public NextPointGuide getNextPointGuide() {
+        return nextPointGuide;
     }
 
     /**
@@ -741,6 +806,7 @@ public class GameEngine {
         routeSavePending = false;
         if (route == null) {
             routeProgress = null;
+            nextPointGuide = null;
             routeProgressFile = null;
             lastRomSnapshot = null;
             lastEvaluatedFixCount = -1;
@@ -756,6 +822,9 @@ public class GameEngine {
             Log.w(TAG, "Progreso guardado inválido, se empieza en 0: " + e.getMessage());
         }
         routeProgress = (loaded != null) ? loaded : new RouteProgress(route);
+        // Spec 022: la guía nace del índice guardado (o de `posicion`
+        // en progresos viejos sin campo `guia`).
+        nextPointGuide = new NextPointGuide(route, routeProgress.getGuideIndex());
         lastRomSnapshot = null;
         // 019 slice 4 (M1/M2): la restauracion es total y anterior a
         // evaluar ningun fix. Los fixes que ya existian antes de
@@ -789,6 +858,12 @@ public class GameEngine {
         RouteProgress.SkipOutcome outcome = routeProgress.skip(index);
         if (!outcome.isOk()) return outcome;
         Log.i(TAG, outcome.formatLog());
+        // Spec 022: saltar el nodo actual avanza `posicion`; la guía
+        // sube con ella para no resaltar un nodo ya saltado.
+        if (nextPointGuide != null
+                && nextPointGuide.syncWithProgress(routeProgress.getPosition(), false)) {
+            routeProgress.setGuideIndex(nextPointGuide.guideIndex());
+        }
         // 019 slice 4 (M1): el salto tambien se escribe antes de
         // anunciarse; si guardar falla queda pendiente de disco y se
         // reintenta en el siguiente fix, sin fingir que ya esta.
