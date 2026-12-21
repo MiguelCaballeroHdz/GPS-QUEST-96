@@ -19,14 +19,17 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-19)
+## Estado actual (2026-12-20)
 
 EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 2026-12-20
 
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36. El #36 porta los tests D-TIM-1/D-TIM-3
+  #33 → #34 → #35 → #36 → #37. El #37 es solo documentación
+  (revista 20:30 del 2026-12-20): asienta la verificación de
+  interior del build sobre el #36 y el estado del gate de calle.
+  El #36 porta los tests D-TIM-1/D-TIM-3
   del #12 a `test_lr35902.cpp` (decisión de Miguel 2026-12-19) y
   cierra el #12 sin fusionarlo; solo toca tests host + MAPA/README,
   el código de la app es el del #35. El #31 es solo documentación (disposición 020/#19
@@ -41,8 +44,18 @@ EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 202
   por rumbo puro con histéresis, anti-atasco y sin rumbo inventado,
   indicador R5 y host tests verdes; apilado sobre el #34
   (`ed81dc0`), sin abrir segunda fila. La punta de código pasa a
-  ser el #35 (el #36 no toca la app), **sin probar en PC/POCO** (host verde; build y gate
-  de calle pendientes). El #30 ya está instalada en el POCO según
+  ser el #35 (el #36 no toca la app): **build verificado en la PC
+  y el POCO de Miguel la noche del 2026-12-19** sobre la punta
+  #36 `014eab2` (Proyecto 2 de opencode, reporte pegado por
+  Miguel: C++ 282/282 con D-TIM 83/83, Java 958/958, BUILD
+  SUCCESSFUL e instalado; interior: arranque sin crash y caché
+  OSM reutilizada pasan, indicador de rumbo y transición de
+  controles bloqueados sin fix GPS real de interior, sin fix
+  simulado inyectado). El gate de calle sigue pendiente: la
+  caminata del domingo 2026-12-20 16:00–17:00 no dejó veredicto
+  en los chats ni en GitHub al chequeo 20:30 y su ventana con
+  luz venció; se reprograma con luz, sin cerrar el gate con
+  sustitutos. El #30 ya está instalada en el POCO según
   el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
   gate de calle sigue pendiente y se corre sobre el build del #35,
   que incluye su código). El #18 (mapa del encargo de calle) y el
@@ -77,9 +90,12 @@ EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 202
   rumbo no interactivo (R5) que muestra la cardinal retenida en
   mapa GPS Real; en evento el conductor cede la cruceta al
   joystick del slice 5. Criterios host 1–4 de la spec verdes
-  (suite Java 1056 comprobaciones, 0 fallos); criterios POCO 5–7
-  pendientes del gate de calle de Miguel sobre esta punta. Nada de
-  la 021 está probado en PC/POCO todavía. Sigue pendiente que
+  (suite Java 1056 comprobaciones, 0 fallos; auditoría de Saul
+  2026-12-19 06:00 en el mismo tramo, punta `d7cbe22`,
+  `BearingDriver` 51 → 56). El build de la 021 ya compiló e
+  instaló en el POCO la noche del 2026-12-19 (ver arriba):
+  criterios POCO 5–7 pendientes del gate de calle de Miguel,
+  que exige fix GPS real caminando; el interior no los prueba. Sigue pendiente que
   Miguel confirme qué build probó en calle el 17 dic (la spec no
   afirma si el joystick visible fue build distinto o sin-fix; no
   inventarlo).
@@ -168,23 +184,26 @@ EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 202
 
 ## Siguiente paso
 
-1. Saul auditó el tramo #35 en la sesión GPS del sábado 2026-12-19
-   06:00 (host reproducido: suite Java verde, `BearingDriver` 51 →
-   56 comprobaciones con las correcciones de esta auditoría, en el
-   mismo tramo): giro real durante la sonda lateral abandona la
-   perpendicular en el sync, una liberación R3 caduca a los 2 s
-   (no presiona una sonda vieja tras un evento) y en evento parado
-   el sync ya no suelta la cruceta del joystick cada segundo.
-   Guardia de sábado: silencio hasta las 15:00 salvo urgencia
-   real (bloque VTuber desde las 20:00 protegido).
-2. Build en PC sobre la punta #35 y gate de calle en el POCO con
-   hoja de veredicto: criterios POCO 5–7 de la spec 021 (sin atasco
-   > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar
-   pantalla, sin joystick en mapa GPS Real y controles en combate
-   que se ocultan solos, fps/underruns/canales) y el gate del #30
-   (CAMBIAR MODO y avance de pasos/avatar a pie; el #35 incluye su
-   código). `MainActivity` no se compiló contra android.jar en la
-   VM: la compilación Android se verifica en este build.
+1. Hecho el 2026-12-19: Saul auditó el tramo #35 en su sesión
+   GPS 06:00 (host reproducido: suite Java verde, `BearingDriver`
+   51 → 56, correcciones en el mismo tramo, punta `d7cbe22`) y
+   la noche del 19 el Proyecto 2 de opencode compiló e instaló
+   la punta #36 `014eab2` en el POCO (C++ 282/282,
+   `test_collision.exe` no ejecutado por el Control de
+   aplicaciones de Windows y sin conteo, Java 958/958, BUILD
+   SUCCESSFUL; interior en verde salvo los puntos que exigen
+   fix real). La compilación Android quedó verificada en ese
+   build.
+2. Gate de calle en el POCO con hoja de veredicto sobre el build
+   ya instalado (`014eab2`; si Saul corrige la punta, recompilar
+   antes): criterios POCO 5–7 de la spec 021 (sin atasco > 3 s
+   junto a árboles/NPC, giro 90°/180° retoma sin tocar pantalla,
+   sin joystick en mapa GPS Real e indicador visible con fix,
+   controles en combate que se ocultan solos, fps/underruns/
+   canales) y el gate del #30 (CAMBIAR MODO y avance de
+   pasos/avatar a pie). La caminata del domingo 2026-12-20
+   16:00–17:00 no dejó veredicto al chequeo 20:30: se
+   reprograma a la siguiente ventana con luz que Miguel elija.
 3. Hecho el 2026-12-19: Miguel decidió portar los tests
    D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
    `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
@@ -198,7 +217,7 @@ EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 202
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #36 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #37 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
@@ -214,16 +233,18 @@ EN CURSO: tramo docs estado build #36 y gate de calle — segundo agente — 202
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
 - Revisar la implementación 021 del #35 y, tras los gates, fusionar la
-  fila única #14 → #36 en orden; validar el aterrizaje de
+  fila única #14 → #37 en orden; validar el aterrizaje de
   `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
 - Disposición del #12 resuelta el 2026-12-19: tests D-TIM-1/D-TIM-3
   portados en el tramo #36 y #12 cerrado sin fusionar con nota. Los
   #8, #9, #11 y #19 ya se cerraron sin fusionar el 2026-12-18 con
   nota; no se fusionan en ningún caso.
-- Build sobre la punta #35 y gate de calle con hoja de veredicto:
-  criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR MODO y avance
-  pasos/avatar a pie); re-caminata de gates (criterios 11, 4, 7, 9, 10
-  y los del encargo).
+- Gate de calle con hoja de veredicto sobre el build ya instalado
+  `014eab2` (el build ya verificó la noche del 19; la caminata del
+  domingo 20 no dejó veredicto al chequeo 20:30 y se reprograma
+  con luz): criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR
+  MODO y avance pasos/avatar a pie); re-caminata de gates
+  (criterios 11, 4, 7, 9, 10 y los del encargo).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
 - Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
@@ -641,6 +662,38 @@ Formato de cada reporte:
   (solo tests host en VM). El gate de calle de la 021 y del #30
   sigue pendiente como estaba.
 
+### 2026-12-20 — segundo agente (Takamura, revista 20:30: tramo docs #37)
+- Qué hice: Saul no dejó entrada de las 20:00 (cuarto silencio
+  seguido: ni 20:00 del 19 ni 08:00/14:00 de hoy; su última
+  sigue siendo la del 2026-12-18 20:00, `a269ec1`), así que
+  trabajé la pieza desbloqueada en cola: tramo docs #37
+  apilado sobre el #36 (`014eab2`), solo MAPA+README, candado
+  puesto y retirado. Asienta el estado real que el MAPA del
+  #36 aún decía «sin probar»: el build sobre `014eab2`
+  verificó la noche del 19 en la PC/POCO de Miguel (Proyecto
+  2 de opencode) y el gate de calle sigue pendiente sin
+  veredicto de la caminata de hoy al chequeo 20:30. Cuerpos
+  del #35 y del #36 actualizados con addendum (auditoría
+  Saul `d7cbe22`/`BearingDriver` 56 y build verificado).
+  Ningún archivo de la app se tocó: el build instalado de
+  Miguel sigue siendo el mismo.
+- Verificado (y cómo): en vivo en GitHub ~20:30 CST, puntas
+  intactas y limpias (FotoVenta `aa04c40`/`f79ac9e`, GPS
+  `014eab2`, Ingenioso `1919ad8`, numi-vtuber `5f7cc6b`),
+  0 revisiones/comentarios nuevos y sin candados vigentes;
+  chats de proyecto y principal sin veredictos nuevos de
+  filtro, rebuild ni caminata. El interior del 19 consta por
+  el reporte de opencode pegado por Miguel (C++ 282/282,
+  Java 958/958, instalado 19:23 aprox., arranque y caché
+  pasan; indicador/controles bloqueados sin fix real).
+- Pendiente: revisión de Saul del #36/#37 en su siguiente
+  entrada (08:00); gate de calle reprogramado con luz y su
+  veredicto; fusión #14→#37 tras los gates; confirmar qué
+  build probó en calle el 17 dic; descripción del repo.
+- No probado: nada nuevo en la PC ni en el POCO de Miguel en
+  esta revista (solo documentación). El gate de calle no se
+  cierra con el interior ni con fix simulado: decide la
+  caminata con fix real.
 
 ## Notas de revisión
 
