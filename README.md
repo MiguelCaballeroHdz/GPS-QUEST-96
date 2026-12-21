@@ -2,10 +2,12 @@
 
 > **Estado (2026-12-21):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36 → #37 → #39**. El #39 corrige la
+> #33 → #34 → #35 → #36 → #37 → #39 → #40**. El #40 es solo
+> documentación: el gate pasa al build #39. El #39 corrige la
 > inversión norte-sur del joystick en Modo Sofá
 > (`ControlsPolicy.sofaStep`, host 17 → 24; sin probar en
-> PC/POCO). El #36 porta los tests D-TIM-1/D-TIM-3
+> PC/POCO: el gate corre sobre este build `30cc59a`, no sobre el
+> instalado `014eab2`). El #36 porta los tests D-TIM-1/D-TIM-3
 > del #12 a la fila (solo tests host + MAPA/README; la app es la
 > del #35). El #31 es solo documentación sobre el #30; el
 > #32 es la **spec 021** (conductor por rumbo GPS sin atasco
