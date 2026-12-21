@@ -202,7 +202,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: tramo docs #40 cerrado el 2026-12-21; fila #14→#40, punta de código #39 `30cc59a`.)
+EN CURSO: implementación spec 022 (punto siguiente resaltado) — segundo agente — 2026-12-21
 
 ## Siguiente paso
 
