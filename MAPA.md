@@ -177,7 +177,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: asentar build verificado #35/#36 (docs) — segundo agente — 2026-12-20
+(Sin candado: tramo docs #37 cerrado en la revista 20:30 del 2026-12-20; gate de calle reprogramado con luz.)
 
 ## Siguiente paso
 
@@ -660,6 +660,37 @@ Formato de cada reporte:
 - No probado: nada en la PC ni en el POCO de Miguel en este tramo
   (solo tests host en VM). El gate de calle de la 021 y del #30
   sigue pendiente como estaba.
+
+
+### 2026-12-20 — segundo agente (Takamura, revista 20:30)
+- Qué hice: Saul no dejó entrada de las 20:00 (cuarto silencio
+  seguido; su última sigue siendo la del 18 a las 20:00, commit
+  `a269ec1` en MAPA-GENERAL) y reverifiqué en vivo ~20:30 CST: fila
+  #14→#36 limpia tramo por tramo, puntas intactas (#35 `d7cbe22`,
+  #36 `014eab2`), sin candados. La caminata de las 16:00 no dejó
+  veredicto en ningún chat al chequeo. Trabajé la pieza
+  desbloqueada: este tramo docs #37 sobre el #36, solo MAPA y
+  README, que asienta el build verificado de la noche del 19
+  (Proyecto 2 de la corrida APK, reporte de opencode pegado por
+  Miguel) que el MAPA aún describía como «sin probar»: C++ 282/282
+  (D-TIM 83/83) y Java 958/958, build exitoso e instalado
+  `014eab2`, arranque sin crash y caché OSM reutilizada en
+  interior. Candado puesto al arrancar y retirado en este cierre.
+  Cuerpos del #35 y del #36 actualizados con el mismo estado.
+- Verificado (y cómo): estado vivo en GitHub (bases, puntas y
+  fusionabilidad de #35/#36 y último commit de MAPA-GENERAL); la
+  evidencia del build viene del reporte de opencode pegado por
+  Miguel la noche del 19, no de una corrida mía.
+- Pendiente: gate de calle con fix real (indicador visible sin
+  joystick, sin atasco, giro retoma, controles en combate, gate
+  del #30), reprogramado con luz (propuesta: comida del lunes 21);
+  `test_collision.exe` sin ejecutar (Control de aplicaciones de
+  Windows, sin conteo) a decisión de Saul; confirmar qué build
+  probó Miguel en calle el 17 dic; revisión de Saul del #37;
+  fusión #14→#37 tras los gates.
+- No probado: el gate de calle no se cierra con el interior ni con
+  fix simulado. En esta revista no se compiló ni se probó nada en
+  la PC/POCO de Miguel: solo documentación.
 
 
 ## Notas de revisión
