@@ -202,7 +202,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: tramo docs #40 fila #39 y build de calle (corrección Saul 2026-12-21 08:00) — segundo agente — 2026-12-21
+(Sin candado: tramo docs #40 cerrado el 2026-12-21; fila #14→#40, punta de código #39 `30cc59a`.)
 
 ## Siguiente paso
 
@@ -731,6 +731,50 @@ Formato de cada reporte:
   esta revista (solo documentación). El gate de calle no se
   cierra con el interior ni con fix simulado: decide la
   caminata con fix real.
+
+### 2026-12-21 — segundo agente (Takamura, revista 08:30: tramo docs #40)
+- Qué hice: atendí la corrección Saul de hoy 08:00
+  (`2892b1a` en MAPA-GENERAL). Saul abrió el #39 en su sesión
+  GPS 06:00 (joystick de Sofá arriba = norte, `30cc59a` sobre
+  el #37) y pidió la fila hasta el #39 asentada sin recitar
+  conteos viejos. Tramo docs #40 apilado sobre el #39, solo
+  MAPA+README, candado puesto y retirado: fila única
+  #14→#40 con punta de código #39, el build que manda para
+  el gate pasa a ser el #39 (el instalado `014eab2` ya no es
+  la punta de código) y el siguiente paso queda build PC
+  sobre `30cc59a` + gate de calle con luz, con las preguntas
+  del video del 20 dic para Miguel. Cuerpo del #39
+  actualizado con la fila #39 y los conteos vigentes
+  (`BearingDriver` 56 de la auditoría `d7cbe22`,
+  `ControlsPolicyHostTest` 24); cuerpo del #37 con addendum
+  de fila extendida. Ningún archivo de la app se tocó.
+- Verificado (y cómo): en vivo en GitHub esta mañana, #39
+  abierto y limpio contra el #37 (`3bf5299`), punta
+  `30cc59a`, 0 revisiones y 0 comentarios, sin candados
+  vigentes y sin trabajo vivo en el chat GPS. Diff del #39:
+  5 archivos (MAPA, README, `ControlsPolicy`,
+  `MainActivity`, host test), sin cambios de Gradle ni
+  recursos; la cadena ya compiló en el #36, así que el
+  riesgo de primer build del #39 es el cableado de
+  `MainActivity`, no la configuración. La lógica de
+  `sofaStep` se espejó fuera de Java (sin `javac` en la VM)
+  y los 7 casos nuevos del host test pasan en el espejo
+  (4 cardinales, diagonal NE, magnitud en metros, sin
+  magnitud no se mueve); Saul corrió el host Java en verde
+  en su sesión (17 → 24). FotoVenta (#9 `f79ac9e`/`aa04c40`),
+  Ingenioso (#16 `1919ad8`) y numi-vtuber (#1 `5f7cc6b`)
+  intactos y sin comentarios nuevos al chequeo.
+- Pendiente: Miguel responde el contexto del video del 20
+  dic (calle o quieto/interior; en Sofá, colisión u otra
+  dirección); build en PC sobre `30cc59a` + instalar +
+  gate de calle con luz (ventana de comida de hoy lunes 21
+  si la elige); revisión de Saul del #39/#40 en su entrada
+  14:00; fusión #14→#40 tras los gates; confirmar qué build
+  probó en calle el 17 dic; descripción del repo.
+- No probado: nada en la PC ni en el POCO de Miguel en esta
+  revista (solo documentación y espejo host). El #39 no está
+  compilado Android ni probado en dispositivo: el arreglo
+  de Sofá se juzga en el gate, no en el espejo.
 
 ## Notas de revisión
 
