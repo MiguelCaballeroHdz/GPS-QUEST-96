@@ -19,11 +19,18 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-20)
+## Estado actual (2026-12-21)
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37. El #37 es solo documentación
+  #33 → #34 → #35 → #36 → #37 → #38. El #38 (sesión GPS
+  2026-12-21 06:00, Saul) corrige la inversión norte-sur del
+  joystick en Modo Sofá: el cableado sumaba +y a la latitud con
+  y positivo hacia abajo, así que empujar arriba caminaba el
+  mapa al sur mientras la cruceta de la ROM iba al norte. La
+  matemática pura vive ahora en `ControlsPolicy.sofaStep`
+  (host `ControlsPolicyHostTest` 17 → 24, verde en VM); sin
+  probar en PC/POCO. El #37 es solo documentación
   (revista 20:30 del 2026-12-20): asienta la verificación de
   interior del build sobre el #36 y el estado del gate de calle.
   El #36 porta los tests D-TIM-1/D-TIM-3
@@ -52,7 +59,19 @@ siempre (decisión 2026-11-10).
   caminata del domingo 2026-12-20 16:00–17:00 no dejó veredicto
   en los chats ni en GitHub al chequeo 20:30 y su ventana con
   luz venció; se reprograma con luz, sin cerrar el gate con
-  sustitutos. El #30 ya está instalada en el POCO según
+  sustitutos. Evidencia nueva que el #37 no recogió: video de
+  Miguel del 2026-12-20 (build #36 instalado) con el avatar
+  atorado contra árboles/NPC, PASOS 124 fijo, Rumbo «—» y, al
+  pasar a Modo Sofá, joystick visible sin avance visible del
+  avatar. Con PASOS fijo y sin rumbo el conductor 021 no
+  presiona cardinal por diseño (R4 + puerta de velocidad
+  >0,5 m/s en `syncAvatarToRealGps`): eso no cierra ni falla el
+  gate de calle sin saber si caminaba en calle o estaba
+  quieto/interior, ni si en Sofá empujó contra la colisión o
+  probó otra dirección. La inversión N-S de Sofá del #38 sí es
+  bug de código verificado en host y puede explicar parte de
+  lo visto en Sofá; el resto espera su respuesta y la caminata
+  con luz. El #30 ya está instalada en el POCO según
   el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
   gate de calle sigue pendiente y se corre sobre el build del #35,
   que incluye su código). El #18 (mapa del encargo de calle) y el
@@ -214,7 +233,7 @@ siempre (decisión 2026-11-10).
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #37 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #38 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.

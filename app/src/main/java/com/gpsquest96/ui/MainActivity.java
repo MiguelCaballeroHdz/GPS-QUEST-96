@@ -3237,9 +3237,12 @@ public class MainActivity extends Activity implements SensorEventListener {
                     if (mag < 0.15) return; // zona muerta: sin deriva
                     double stepM = SOFA_WALK_MPS * dt * Math.min(1.0, mag);
                     double[] coords = gameEngine.getControlModeManager().getCurrentCoordinates();
-                    double newLat = coords[0] + (y / mag * stepM) / 111320.0;
-                    double newLon = coords[1] + (x / mag * stepM)
-                            / (111320.0 * Math.cos(Math.toRadians(coords[0])));
+                    // ControlsPolicy.sofaStep: y del joystick es
+                    // positivo hacia abajo; arriba = norte = lat sube.
+                    double[] stepped = ControlsPolicy.sofaStep(
+                            coords[0], coords[1], x, y, stepM);
+                    double newLat = stepped[0];
+                    double newLon = stepped[1];
                     gameEngine.getControlModeManager().updateSimulatedPosition(newLat, newLon);
                     // RULES Â§3: el joystick mueve el mapa pero jamÃ¡s toca pasos.
                     requestMapData(newLat, newLon);
