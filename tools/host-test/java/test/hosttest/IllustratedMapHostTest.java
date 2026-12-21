@@ -47,6 +47,8 @@ public class IllustratedMapHostTest {
         fillScene();
         poiIcons();
         routeNodesScene();
+        nextPointProjection();
+        nextPointMarkerVerts();
         determinism();
         verticesAreOpaque();
         metersAreMeters();
@@ -302,6 +304,118 @@ public class IllustratedMapHostTest {
     }
 
     /** Determinismo: mismos datos → mismos vértices. */
+    /**
+     * Spec 022: la proyección pura cumple el invariante que el shader
+     * necesita (la cámara proyecta a 0,0; norte = Y positiva, este =
+     * X positiva) y el clamp de borde conserva la dirección sin
+     * flecha de rumbo.
+     */
+    private static void nextPointProjection() {
+        double[] atCam = IllustratedMap.projectToNdc(LAT, LON, LAT, LON,
+                LAT, LON, 1220, 2712, 1.0f);
+        check("la cámara proyecta a (0,0)",
+                Math.abs(atCam[0]) < 1e-9 && Math.abs(atCam[1]) < 1e-9);
+        // 100 m al norte de la cámara: Y positiva, X ~0.
+        double[] north = IllustratedMap.projectToNdc(
+                LAT + 100.0 / 111320.0, LON, LAT, LON, LAT, LON,
+                1220, 2712, 1.0f);
+        check("100 m al norte: Y positiva", north[1] > 0.05);
+        check("100 m al norte: X ~0", Math.abs(north[0]) < 1e-6);
+        // 100 m al este: X positiva.
+        double[] east = IllustratedMap.projectToNdc(
+                LAT, LON + 100.0 / (111320.0 * COS_LAT), LAT, LON,
+                LAT, LON, 1220, 2712, 1.0f);
+        check("100 m al este: X positiva", east[0] > 0.05);
+        check("100 m al este: Y ~0", Math.abs(east[1]) < 1e-6);
+        // La cámara se mueve y el punto fijo se desplaza en contra:
+        // cámara 100 m al norte → el punto original queda al sur (Y<0).
+        double[] moved = IllustratedMap.projectToNdc(LAT, LON,
+                LAT + 100.0 / 111320.0, LON, LAT, LON, 1220, 2712, 1.0f);
+        check("cámara al norte: el punto queda al sur", moved[1] < -0.05);
+        // Dentro/fuera de pantalla.
+        check("centro dentro", IllustratedMap.insideViewport(0, 0));
+        check("borde dentro", IllustratedMap.insideViewport(1.0, -1.0));
+        check("fuera en X", !IllustratedMap.insideViewport(1.2, 0));
+        check("fuera en Y", !IllustratedMap.insideViewport(0, -1.2));
+        // Clamp radial: conserva dirección, pega al borde interior.
+        float[] c1 = IllustratedMap.clampToEdge(2.0, 0.0);
+        check("clamp este: x=borde, y=0",
+                Math.abs(c1[0] - IllustratedMap.EDGE_INSET_NDC) < 1e-6
+                        && Math.abs(c1[1]) < 1e-6);
+        float[] c2 = IllustratedMap.clampToEdge(2.0, 1.0);
+        check("clamp diagonal conserva la razón 2:1",
+                Math.abs(c2[0] / c2[1] - 2.0f) < 1e-4);
+        check("clamp diagonal pega el eje mayor al borde",
+                Math.abs(c2[0] - IllustratedMap.EDGE_INSET_NDC) < 1e-6);
+        float[] c3 = IllustratedMap.clampToEdge(-3.0, -3.0);
+        check("clamp suroeste: esquina interior",
+                c3[0] < 0 && c3[1] < 0
+                        && Math.abs(c3[0] + IllustratedMap.EDGE_INSET_NDC) < 1e-6);
+        float[] c4 = IllustratedMap.clampToEdge(0.3, -0.2);
+        check("dentro: el clamp no toca el punto",
+                Math.abs(c4[0] - 0.3f) < 1e-6 && Math.abs(c4[1] + 0.2f) < 1e-6);
+    }
+
+    /**
+     * Spec 022: el marcador trae el color contrastante, el anillo de
+     * geovalla a su radio y el pulso crece con la fase; el marcador
+     * de borde se centra en el punto pegado.
+     */
+    private static void nextPointMarkerVerts() {
+        float[] v = IllustratedMap.buildNextPointVerts(0, 0, 30.0, 0.0f);
+        check("marcador con vértices", v.length > 0 && v.length % 18 == 0);
+        boolean hasMagenta = false;
+        boolean hasWhite = false;
+        double maxR = 0;
+        for (int i = 0; i < v.length; i += 6) {
+            if (v[i + 2] == IllustratedMap.C_NEXT[0]
+                    && v[i + 3] == IllustratedMap.C_NEXT[1]
+                    && v[i + 4] == IllustratedMap.C_NEXT[2]) hasMagenta = true;
+            if (v[i + 2] == 1f && v[i + 3] == 1f && v[i + 4] == 1f) hasWhite = true;
+            double r = Math.hypot(v[i], v[i + 1]);
+            if (r > maxR) maxR = r;
+        }
+        check("el marcador lleva magenta", hasMagenta);
+        check("el marcador lleva anillo blanco", hasWhite);
+        check("el anillo de geovalla llega a ~30 m", maxR > 29.0 && maxR < 32.0);
+        // Sin radio no hay anillo de geovalla (solo disco + pulso).
+        float[] noRing = IllustratedMap.buildNextPointVerts(0, 0, 0.0, 0.0f);
+        check("sin radio: menos vértices", noRing.length < v.length);
+        // El pulso crece con la fase (radio máximo del pulso mayor).
+        float[] p0 = IllustratedMap.buildNextPointVerts(0, 0, 0.0, 0.0f);
+        float[] p1 = IllustratedMap.buildNextPointVerts(0, 0, 0.0, 0.9f);
+        check("el pulso crece con la fase",
+                maxRadius(p1) > maxRadius(p0) + 5.0);
+        // Determinismo del marcador.
+        float[] again = IllustratedMap.buildNextPointVerts(0, 0, 30.0, 0.0f);
+        check("marcador determinista", Arrays.equals(v, again));
+        // Marcador de borde: centrado en el NDC pegado.
+        float[] edge = IllustratedMap.buildEdgeMarkerVerts(
+                0.9f, 0.45f, 2712f / 1220f);
+        boolean centered = false;
+        for (int i = 0; i < edge.length; i += 6) {
+            if (Math.abs(edge[i] - 0.9f) < 1e-6
+                    && Math.abs(edge[i + 1] - 0.45f) < 1e-6) centered = true;
+        }
+        check("marcador de borde centrado en el clamp", centered);
+        // El disco de borde es redondo en píxeles: rx/ry = alto/ancho.
+        double maxDx = 0, maxDy = 0;
+        for (int i = 0; i < edge.length; i += 6) {
+            maxDx = Math.max(maxDx, Math.abs(edge[i] - 0.9f));
+            maxDy = Math.max(maxDy, Math.abs(edge[i + 1] - 0.45f));
+        }
+        check("disco de borde redondo en píxeles",
+                Math.abs(maxDx / maxDy - 2712.0 / 1220.0) < 0.05);
+    }
+
+    private static double maxRadius(float[] verts) {
+        double m = 0;
+        for (int i = 0; i < verts.length; i += 6) {
+            m = Math.max(m, Math.hypot(verts[i], verts[i + 1]));
+        }
+        return m;
+    }
+
     private static void determinism() {
         double dLon = 100.0 / (111320.0 * COS_LAT);
         List<OsmElement> els = new ArrayList<OsmElement>();

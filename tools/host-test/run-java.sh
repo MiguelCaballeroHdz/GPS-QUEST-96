@@ -34,6 +34,7 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/RouteGenerator.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/RouteValidator.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/RouteProgress.java" \
+    "$ROOT/app/src/main/java/com/gpsquest96/route/NextPointGuide.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/RouteAutoAction.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/CollisionPermission.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/CollisionGrid.java" \
@@ -63,6 +64,7 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteValidatorHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteProgressHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/NextPointGuideHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteEscapeHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/RouteAutoActionHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/PathfinderHostTest.java" \
@@ -91,6 +93,7 @@ $JAVA -cp "$CP" com.gpsquest96.gps.OsmCacheKeyHostTest
 $JAVA -cp "$CP" hosttest.RouteHostTest
 $JAVA -cp "$CP" hosttest.RouteValidatorHostTest
 $JAVA -cp "$CP" hosttest.RouteProgressHostTest
+$JAVA -cp "$CP" hosttest.NextPointGuideHostTest
 $JAVA -cp "$CP" hosttest.RouteEscapeHostTest
 $JAVA -cp "$CP" hosttest.RouteAutoActionHostTest
 $JAVA -cp "$CP" hosttest.PathfinderHostTest

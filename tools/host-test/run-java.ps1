@@ -43,6 +43,7 @@ $sources = @($stubs) + @(
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteGenerator.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteValidator.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgress.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\NextPointGuide.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteAutoAction.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionPermission.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionGrid.java"),
@@ -69,6 +70,7 @@ $sources = @($stubs) + @(
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteValidatorHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteProgressHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\NextPointGuideHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteAutoActionHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\PathfinderHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\PathFollowerHostTest.java"),
@@ -123,6 +125,11 @@ if ($code -eq 0) {
 
 if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" hosttest.RouteProgressHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.NextPointGuideHostTest
     $code = $LASTEXITCODE
 }
 
