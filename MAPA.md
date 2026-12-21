@@ -23,7 +23,40 @@ siempre (decisión 2026-11-10).
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37 → #39 → #40. El #40 (revista
+  #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44.
+  El #43 (revista 14:30 del 2026-12-21) es el restack de la
+  **spec 022** sobre el #40: la spec `b49e3bf` del #42 nació sobre
+  el #39 en paralelo al #40 (fila partida, corrección Saul
+  2026-12-21 14:00); el restack lleva el mismo `spec.md` (blob
+  idéntico `23187c2`) sobre la punta del #40 y el #42 se cerró sin
+  fusionar con nota que nombra a este sucesor. El #44 es la
+  **implementación de la spec 022** apilada sobre el restack:
+  punto siguiente resaltado en color (disco magenta con anillo y
+  pulso + anillo de geovalla), disco pegado al borde cuando el
+  punto queda fuera de pantalla (sin flecha), etiqueta «Meta: N m»
+  con distancia en línea recta y llegada por geovalla con radio
+  efectivo `max(radiusM, 30 m)`. La guía del resaltado
+  (`NextPointGuide`) es un índice propio persistido como campo
+  opcional `guia` en el JSON de `RouteProgress`, separado de
+  `posicion`/`resueltos[]` de la 004: la geovalla 022 avanza el
+  resaltado aunque el avatar esté atascado y nunca resuelve nodos;
+  la sincronía con `posicion` y las decisiones de diseño quedan en
+  el plan de implementación de `specs/022-punto-siguiente/spec.md`
+  para revisión de Saul. Hallazgo de esta revista, corregido en
+  commit propio: el offset Y del mapa ilustrado sumaba `+dyM`
+  heredado del raster Y-sur sobre la escena Y-norte, así que el
+  punto de cámara no proyectaba al centro; ahora la proyección es
+  pura (`IllustratedMap.projectToNdc`, invariante en host test) y
+  el desplazamiento del centro del mapa en pantalla queda
+  corregido — Saul lo revisa en su entrada de las 20:00. Host en
+  VM: suite Java completa verde con `NextPointGuideHostTest`
+  (52 comprobaciones) e `IllustratedMapHostTest` en 108; nada
+  probado en PC/POCO. Miguel decidió el 2026-12-21 (D1A) no hacer
+  pruebas hasta tener el punto resaltado: el texto del build #39
+  de la revista 08:30 y la caminata en la comida del 21 quedan
+  muertos por nombre como gate completo; el gate corre sobre el
+  build de este tramo, primero en Modo Sofá sobre el mapa y
+  después en calle con luz. El #40 (revista
   08:30 del 2026-12-21, corrección Saul 08:00) es solo
   documentación: asienta la fila hasta el #39, la punta de
   código vigente y el build que manda para el gate de calle;
@@ -202,7 +235,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: implementación spec 022 (punto siguiente resaltado) — segundo agente — 2026-12-21
+(Sin candado: implementación 022 cerrada en punto seguro el 2026-12-21; fila #14→#44, punta de código el tramo #44 sobre el #39 `30cc59a`.)
 
 ## Siguiente paso
 
@@ -216,27 +249,37 @@ EN CURSO: implementación spec 022 (punto siguiente resaltado) — segundo agent
    SUCCESSFUL; interior en verde salvo los puntos que exigen
    fix real). La compilación Android quedó verificada en ese
    build.
-2. Build en PC sobre la punta de código #39 (`30cc59a`) e
-   instalar en el POCO: el build instalado `014eab2` ya no es
-   la punta de código, porque el #39 corrige la inversión
-   norte-sur de Sofá y el gate debe juzgar ese arreglo. El
-   #39 no toca Gradle ni recursos (diff de 5 archivos:
-   `ControlsPolicy`, cableado en `MainActivity`, su host
-   test, MAPA y README) y la cadena ya compiló en el #36;
-   `assembleDebug` del #39 no se afirma en VM. Después, gate
-   de calle en el POCO con hoja de veredicto y luz (la
-   ventana de comida del lunes 2026-12-21 sirve si Miguel la
-   elige): criterios POCO 5–7 de la spec 021 (sin atasco
-   > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar
-   pantalla, sin joystick en mapa GPS Real e indicador
-   visible con fix, controles en combate que se ocultan
-   solos, fps/underruns/canales), el gate del #30 (CAMBIAR
-   MODO y avance de pasos/avatar a pie) y en Sofá empujar
-   arriba/abajo/izquierda/derecha comprobando que el mapa
-   camina al norte/sur/oeste/este. La caminata del domingo
-   2026-12-20 16:00–17:00 no dejó veredicto al chequeo
-   20:30; su evidencia es el video de ese día (ver Estado).
-   Miguel responde si el video fue caminando en calle o
+2. Build en PC sobre la punta de código de este tramo
+   (#44, implementación 022 sobre el #39) e instalar en el
+   POCO: el build instalado `014eab2` (#36) ya no es la punta de
+   código, porque el #39 corrige la inversión norte-sur de Sofá y
+   este tramo agrega el punto siguiente resaltado; el gate debe
+   juzgar ambas cosas. El tramo no toca Gradle ni dependencias;
+   único recurso nuevo: el id `tv_next_point` en
+   `activity_main.xml`; `assembleDebug` no se afirma en VM (sin
+   SDK de Android en la VM; compilación host Java completa verde
+   y sintaxis de los archivos Android sin errores fuera de los
+   símbolos de SDK ausentes). Gate en dos tiempos, por prioridad
+   de Saul 14:00 y decisión D1A de Miguel: **primero Modo Sofá
+   sobre el mapa** (sin luz ni calle): marcador magenta visible
+   sobre el punto siguiente, la distancia «Meta: N m» baja al
+   empujar el joystick hacia el punto, el resaltado salta al
+   siguiente al entrar en la geovalla, cerrar y reabrir conserva
+   el avance, y en Sofá empujar arriba/abajo/izquierda/derecha
+   comprobando que el mapa camina al norte/sur/oeste/este (el
+   arreglo del #39 juzgado en el mismo build). **Después, gate de
+   calle con luz** y hoja de veredicto: criterios POCO 5–7 de la
+   spec 021 (sin atasco > 3 s junto a árboles/NPC, giro 90°/180°
+   retoma sin tocar pantalla, sin joystick en mapa GPS Real e
+   indicador visible con fix, controles en combate que se ocultan
+   solos, fps/underruns/canales), el gate del #30 (CAMBIAR MODO y
+   avance de pasos/avatar a pie) y la 022 en calle (el marcador
+   señala el punto, la distancia baja al caminar hacia él y el
+   resaltado avanza al llegar; si el punto queda fuera de
+   pantalla, el disco se pega al borde en su dirección). La
+   caminata del domingo 2026-12-20 16:00–17:00 no dejó veredicto
+   al chequeo 20:30; su evidencia es el video de ese día (ver
+   Estado). Miguel responde si el video fue caminando en calle o
    quieto/interior y si en Sofá empujó contra la colisión o
    probó otra dirección: sin ese dato, el atasco en GPS Real
    del video no cierra ni falla el gate (con PASOS fijo y
@@ -254,10 +297,11 @@ EN CURSO: implementación spec 022 (punto siguiente resaltado) — segundo agent
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #40 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #44 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
-   el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
+   el #12 (solo aterrizaje de tests), los #8/#9/#11/#19 ya cerrados ni
+   el #42 (spec 022 en paralelo, superseded por el restack #43).
 6. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
    de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
    008/007 y el RTC MBC3, en el orden que decida Miguel.
@@ -775,6 +819,84 @@ Formato de cada reporte:
   revista (solo documentación y espejo host). El #39 no está
   compilado Android ni probado en dispositivo: el arreglo
   de Sofá se juzga en el gate, no en el espejo.
+
+### 2026-12-21 — segundo agente (Takamura, revista 14:30: spec 022 sobre el #40)
+
+- Qué se hizo: se atendió la corrección de Saul de las 14:00
+  (fila partida: la spec 022 del #42 colgaba del #39 en paralelo
+  al #40). Restack #43: la misma spec `b49e3bf` (blob
+  `23187c2`, idéntico) sobre la punta del #40 `25d7362`; el #42
+  se cerró sin fusionar con nota que nombra al sucesor. Sobre el
+  restack, implementación #44 de la spec 022 (diseño de
+  Miguel del mediodía: punto siguiente resaltado, jugador elige
+  calle, llegada por geovalla, sin camino fijo ni flecha):
+  guía pura `NextPointGuide` con índice propio persistido
+  (campo opcional `guia` en el JSON de `RouteProgress`; sin
+  campo arranca en `posicion`, fuera de rango se rechaza con
+  motivo), separada de `posicion`/`resueltos[]` de la 004 — la
+  geovalla 022 avanza el resaltado aunque el avatar esté
+  atascado y nunca resuelve nodos; sincronía: si `posicion`
+  supera a la guía, la guía sube; si hay re-enganche, la guía
+  baja con `posicion`. Radio efectivo `max(radiusM, 30 m)`
+  (los nodos generados traen 15 m; la spec sugiere 25–40 m).
+  Distancia solo con fix de ≤10 s, si no «Meta: —»; la llegada
+  exige precisión conocida y ≤ radio efectivo. En Sofá, la
+  posición es la simulada del mapa. Marcador: disco magenta
+  con anillo blanco y pulso por frame + anillo tenue de
+  geovalla, en metros de escena; fuera de pantalla, disco
+  pegado al borde (clamp radial a NDC 0.90), sin flecha.
+  Etiqueta «Meta: N m» junto al indicador de rumbo, visible con
+  ruta activa en GPS Real y Sofá. Las cinco decisiones de
+  diseño quedan escritas en el plan de implementación de
+  `specs/022-punto-siguiente/spec.md` para revisión de Saul.
+- Hallazgo corregido en commit propio: el offset Y del mapa
+  ilustrado sumaba `+dyM` heredado del raster Y-sur sobre la
+  escena Y-norte; el punto de cámara no proyectaba al centro
+  (0,0). La proyección ahora es pura
+  (`IllustratedMap.projectToNdc`) con invariante en host test
+  (la cámara proyecta a (0,0) y un punto 100 m al norte
+  proyecta arriba). Esto también mueve el centro del mapa en
+  pantalla respecto a lo que se veía en el build #36: Saul lo
+  revisa en su entrada de las 20:00.
+- Correcciones de Saul atendidas: la de las 14:00 completa
+  (restack sobre el #40, fila única asentada en MAPA/README en
+  este mismo tramo, gate después y primero en Sofá). FotoVenta,
+  Ingenioso, numi y biblioteca sin cambio según Saul; no se
+  tocaron. Decisión de Miguel D1A (14:53): implementar la 022
+  sobre el #40 sin probar el #39 solo; el texto del build #39
+  de la revista 08:30 queda supersedido como gate completo.
+- Qué se verificó y cómo: suite host Java completa verde en VM
+  (equivalente a `run-java.sh` sobre espejo del árbol de la
+  spec, con los archivos editados sobrepuestos): host tests
+  Java OK, `NextPointGuideHostTest` 52 comprobaciones nuevas
+  (distancia, geovalla, no-fiable, cadena, sincronía, frescura,
+  etiquetas, persistencia) e `IllustratedMapHostTest` 108
+  (proyección, marcador, clamp al borde). XML del layout
+  validado. Archivos Android (`MainActivity`, `GameEngine`,
+  renderer) sin errores de sintaxis contra los stubs del
+  harness; los únicos errores son símbolos del SDK de Android
+  ausentes en la VM. Preflight de primer build: sin cambios
+  Gradle ni dependencias; único recurso nuevo `R.id.tv_next_point`;
+  hilos: guía `synchronized`, TextView solo en hilo UI,
+  renderer con volatiles aplicados por frame. Fusionabilidad
+  del restack y de este tramo verificada en vivo al abrirlos.
+- Qué quedó pendiente: revisión de Saul en su entrada de las
+  20:00 (decisiones de diseño de la 022 y el hallazgo del signo
+  Y); build en PC e instalación en el POCO por Miguel/opencode
+  sobre la punta de este tramo; gate primero en Sofá y después
+  en calle con luz (ver Siguiente paso 2); respuestas del video
+  del 20 (¿calle o quieto/interior?; en Sofá ¿contra colisión u
+  otra dirección?) y qué build probó el 17; fusión #14 →
+  #44 por Miguel tras los gates. El cierre del #42 sin
+  fusionar quedó con nota; su rama se borra tras la fusión del
+  restack, por Miguel.
+- Qué NO se probó: nada en la PC ni el POCO de Miguel. La
+  compilación Android (`assembleDebug`) no corrió en VM (sin
+  SDK); el build del #36 ya compiló en su PC y este tramo no
+  toca Gradle, pero el primer build de esta cadena sigue
+  siendo el de su PC. El aspecto visual del marcador, la
+  distancia en vivo y la geovalla en calle quedan sin verificar
+  hasta su gate.
 
 ## Notas de revisión
 
