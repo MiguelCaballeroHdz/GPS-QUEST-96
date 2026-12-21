@@ -1,8 +1,9 @@
 # GPS Quest '96
 
-> **Estado (2026-12-19):** fila de fusión única vigente: **#14 → #15 →
+> **Estado (2026-12-20):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36**. El #36 porta los tests D-TIM-1/D-TIM-3
+> #33 → #34 → #35 → #36 → #37**. El #37 es solo documentación
+> (build verificado). El #36 porta los tests D-TIM-1/D-TIM-3
 > del #12 a la fila (solo tests host + MAPA/README; la app es la
 > del #35). El #31 es solo documentación sobre el #30; el
 > #32 es la **spec 021** (conductor por rumbo GPS sin atasco
@@ -12,8 +13,14 @@
 > rumbo no interactivo** en mapa GPS Real; el #35 es la
 > **implementación de la 021** (revista 20:30 del 2026-12-18:
 > histéresis de cardinal, anti-atasco del fallback, sin rumbo
-> inventado e indicador R5, con host tests verdes; sin probar en
-> PC/POCO, gate de calle pendiente). La spec 020 está **absorbida**
+> inventado e indicador R5). Build verificado la noche del
+> 2026-12-19 sobre la punta #36 `014eab2`: C++ 282/282 y Java
+> 958/958, instalado en el POCO con arranque sin crash y caché OSM
+> reutilizada en interior; `test_collision.exe` no se ejecutó por
+> el Control de aplicaciones de Windows. El indicador y la
+> transición de controles esperan fix GPS real: el gate de calle
+> sigue pendiente (la caminata del domingo 20 no dejó veredicto y
+> se reprograma con luz). La spec 020 está **absorbida**
 > en la fila (sus slices 1–4 se fusionaron en `004-slice-5`,
 > ancestro de la cadena): los PR #8, #9 y #11 se cerraron sin
 > fusionar el 2026-12-18 con nota, y el #12 se cerró sin fusionar
@@ -24,13 +31,14 @@
 > instalado en el POCO (reporte de Miguel 08:40 recogido por Saul:
 > arranque sin crash, caché reutilizada, sin la leyenda falsa «GPS
 > apagado», save sin intro; su gate de calle se corre sobre el
-> build del #35). Estado completo y siguiente paso:
+> build del #36). Estado completo y siguiente paso:
 > [`MAPA.md`](MAPA.md); registro vivo de sesiones:
 > [`ESTADO.md`](ESTADO.md). Nada de la cadena está probado en la
 > PC/POCO de Miguel salvo lo que el MAPA declara probado (gate capa
 > 1, la instalación del #29 del 2026-12-15, la prueba de calle del
-> 17 dic sobre un build aún sin confirmar y la instalación del #30
-> del 2026-12-18 sin gate de calle).
+> 17 dic sobre un build aún sin confirmar, la instalación del #30
+> del 2026-12-18 y el build/interior del #36 de la noche del 19,
+> ambos sin gate de calle).
 
 Juego Android retro de 8 bits a color en el mundo real: caminas tu ciudad
 real sobre un mapa ilustrado estilo pergamino (datos OSM reales, caché
