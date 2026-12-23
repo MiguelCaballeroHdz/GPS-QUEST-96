@@ -406,6 +406,27 @@ public class IllustratedMapHostTest {
         }
         check("disco de borde redondo en píxeles",
                 Math.abs(maxDx / maxDy - 2712.0 / 1220.0) < 0.05);
+        // Disco de borde con pulso (video 2026-12-23, Meta a 3.7 km):
+        // mas grande, menos pegado al borde y pulso que crece.
+        check("borde menos pegado que 0.90 (fuera de bajo el HUD)",
+                IllustratedMap.EDGE_INSET_NDC < 0.90f);
+        check("disco de borde mas grande que el 0.038 anterior",
+                IllustratedMap.EDGE_DISC_RY_NDC > 0.038f
+                        && maxDy > 0.05);
+        float[] edgePulse0 = IllustratedMap.buildEdgeMarkerVerts(
+                0.82f, 0.41f, 2712f / 1220f, 0.0f);
+        float[] edgePulse1 = IllustratedMap.buildEdgeMarkerVerts(
+                0.82f, 0.41f, 2712f / 1220f, 0.9f);
+        double pulseDy0 = 0, pulseDy1 = 0;
+        for (int i = 0; i < edgePulse0.length; i += 6) {
+            pulseDy0 = Math.max(pulseDy0, Math.abs(edgePulse0[i + 1] - 0.41f));
+        }
+        for (int i = 0; i < edgePulse1.length; i += 6) {
+            pulseDy1 = Math.max(pulseDy1, Math.abs(edgePulse1[i + 1] - 0.41f));
+        }
+        check("el pulso de borde crece con la fase", pulseDy1 > pulseDy0 + 0.02);
+        check("borde con pulso trae mas vertices que el disco solo",
+                edgePulse0.length > edge.length);
     }
 
     private static double maxRadius(float[] verts) {
