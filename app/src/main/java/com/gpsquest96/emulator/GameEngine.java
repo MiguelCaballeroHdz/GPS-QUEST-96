@@ -694,8 +694,21 @@ public class GameEngine {
         boolean changed = guide.syncWithProgress(
                 routeProgress.getPosition(), outcome.reengagedFrom >= 0);
         com.gpsquest96.route.RouteNode node = guide.nextNode();
+        float accuracyM = controlModeManager.getRealAccuracyM();
         boolean reliable = node != null && NextPointGuide
-                .isReliableForArrival(controlModeManager.getRealAccuracyM(), node);
+                .isReliableForArrival(accuracyM, node);
+        if (node != null && !reliable) {
+            // Diagnóstico de gate: dentro del radio pero sin llegada
+            // por precisión. Queda en el log para la hoja de veredicto;
+            // la semántica de llegada no cambia.
+            double distM = guide.distanceToNextM(real[0], real[1]);
+            if (NextPointGuide.arrivalBlockedByAccuracy(distM, accuracyM, node)) {
+                Log.i(TAG, "022 llegada bloqueada por precision nodo="
+                        + guide.guideIndex() + " dist=" + Math.round(distM)
+                        + " m precision=" + (Float.isNaN(accuracyM)
+                                ? "desconocida" : Math.round(accuracyM) + " m"));
+            }
+        }
         NextPointGuide.Result result =
                 guide.onPlayerPosition(real[0], real[1], reliable);
         if (result.advanced) Log.i(TAG, result.formatLog());

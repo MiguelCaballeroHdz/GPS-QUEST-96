@@ -2894,7 +2894,6 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
-    /** Flecha + punto cardinal de una direccion retenida (R5). */
     /**
      * Spec 022: etiqueta de distancia al punto siguiente y paso del
      * marcador al renderer. Visible en GPS Real y en Sofá mientras
@@ -2916,6 +2915,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
                 == ControlModeManager.ControlMode.SOFA;
         double distance = Double.NaN;
+        float accuracyM = Float.NaN;
         if (sofa) {
             double[] coords = gameEngine.getControlModeManager()
                     .getCurrentCoordinates();
@@ -2928,10 +2928,15 @@ public class MainActivity extends Activity implements SensorEventListener {
                     fix.getTime(), System.currentTimeMillis())) {
                 distance = guide.distanceToNextM(
                         fix.getLatitude(), fix.getLongitude());
+                // Sin hasAccuracy, getAccuracy() devuelve 0: eso es
+                // precisión desconocida, no precisión perfecta.
+                accuracyM = fix.hasAccuracy() ? fix.getAccuracy() : Float.NaN;
             }
         }
-        tvNextPoint.setText(NextPointGuide.distanceLabel(
-                guide.isFinished(), distance));
+        tvNextPoint.setText(sofa
+                ? NextPointGuide.distanceLabel(guide.isFinished(), distance)
+                : NextPointGuide.distanceLabel(guide.isFinished(), distance,
+                        accuracyM, guide.nextNode()));
         tvNextPoint.setVisibility(View.VISIBLE);
         if (gameRenderer != null) {
             RouteNode node = guide.nextNode();
@@ -2944,6 +2949,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
+    /** Flecha + punto cardinal de una direccion retenida (R5). */
     private static String cardinalLabel(Pathfinder.Direction d) {
         switch (d) {
             case UP: return "▲ N";

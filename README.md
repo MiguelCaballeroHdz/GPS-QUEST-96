@@ -1,8 +1,12 @@
 # GPS Quest '96
 
-> **Estado (2026-12-21):** fila de fusión única vigente: **#14 → #15 →
+> **Estado (2026-12-23):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44**.
+> #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45**.
+> El #45 (sesión GPS 2026-12-23, Saul) diagnostica la llegada
+> bloqueada por precisión sin cambiar su semántica: dentro del
+> radio con fix impreciso, la etiqueta dice «Meta: N m · espera
+> GPS ±A m» y el log lo deja asentado para la hoja del gate.
 > El #44 es la **implementación de la spec 022** (revista
 > 2026-12-21 14:30, corrección Saul 14:00): punto siguiente
 > resaltado en color con geovalla y distancia «Meta: N m», sin
@@ -35,7 +39,7 @@
 > el 2026-12-19 tras portar sus tests D-TIM-1/D-TIM-3 en el #36.
 > El #19, superseded por el #29, también se cerró sin
 > fusionar. El #18 y el #10 ya se fusionaron el 2026-12-15. La
-> punta de código es el **#44** (implementación 022 sobre
+> punta de código es el **#45** (diagnóstico de precisión 022 sobre el #44, implementación 022 sobre
 > el #39 `30cc59a`; sin probar en PC/POCO: el build a compilar
 > para el gate es este, primero Sofá y después calle con luz); el #30 (fix «GPS
 > apagado») ya está

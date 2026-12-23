@@ -19,11 +19,25 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-21)
+## Estado actual (2026-12-23)
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44.
+  #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45.
+  El #45 (sesión GPS 2026-12-23 06:00, Saul) es diagnóstico de
+  llegada bloqueada por precisión, apilado sobre el #44 sin
+  cambiar la semántica de llegada: si el jugador está dentro del
+  radio efectivo (30 m) pero la precisión del fix es desconocida
+  o mayor que el radio, la etiqueta dice «Meta: N m · espera GPS
+  ±A m» y el log deja «022 llegada bloqueada por precision» con
+  distancia y precisión, para que la hoja del gate distinga un
+  fix urbano impreciso de un bug. Precisión 0 o negativa (Location
+  sin hasAccuracy) ya no cuenta como fiable. Host: 11
+  comprobaciones nuevas en NextPointGuideHostTest (52 → 63),
+  verificadas con espejo en Python en la VM de Saul (sin JDK en
+  esa VM: la suite Java no se afirma corrida ahí); nada probado
+  en PC/POCO. En el gate, si aparece «espera GPS», anotar el ±
+  en la hoja: eso es veredicto de precisión, no fallo de la guía.
   El #43 (revista 14:30 del 2026-12-21) es el restack de la
   **spec 022** sobre el #40: la spec `b49e3bf` del #42 nació sobre
   el #39 en paralelo al #40 (fila partida, corrección Saul
@@ -235,7 +249,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: implementación 022 cerrada en punto seguro el 2026-12-21; fila #14→#44, punta de código el tramo #44 sobre el #39 `30cc59a`.)
+(Sin candado: diagnóstico de precisión 022 cerrado en punto seguro el 2026-12-23; fila #14→#45, punta de código el tramo #45 sobre el #44.)
 
 ## Siguiente paso
 
@@ -297,7 +311,7 @@ siempre (decisión 2026-11-10).
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #44 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #45 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests), los #8/#9/#11/#19 ya cerrados ni
