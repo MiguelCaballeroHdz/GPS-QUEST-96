@@ -340,12 +340,21 @@ public final class BearingDriver {
         return Output.press(current);
     }
 
-    /** Adopta una cardinal nueva: su ventana de atasco arranca ahora. */
+    /**
+     * Adopta una cardinal nueva por histeresis. NO reinicia el reloj
+     * de atasco: ese reloj mide la inmovilidad ROM, no la edad de la
+     * cardinal. Reiniciarlo aqui dejaba el anti-atasco sin disparar
+     * cuando el rumbo urbano oscilaba tras una frontera (adoptar
+     * cada 1-2 syncs contra arboles/NPC, video 2026-12-23): la
+     * posicion ROM quieta 3 s con movimiento real dispara R3 aunque
+     * la cardinal retenida haya cambiado en el camino. La adopcion
+     * inicial (current == null: arranque, liberacion caduca, pausa
+     * despertada) si arranca su ventana en tick().
+     */
     private void adopt(Pathfinder.Direction candidate, boolean romValid, long nowMs) {
         current = candidate;
         pending = null;
         pendingCount = 0;
-        if (romValid) lastRomMoveMs = nowMs;
     }
 
     /**
@@ -464,3 +473,4 @@ public final class BearingDriver {
         return d > 180f ? 360f - d : d;
     }
 }
+
