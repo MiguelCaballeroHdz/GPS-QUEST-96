@@ -55,6 +55,7 @@ import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.BearingDriver;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.UnstuckHandler;
@@ -115,6 +116,15 @@ public class MainActivity extends Activity implements SensorEventListener {
     private TextView tvNextPoint;
     // Spec 021: conductor por rumbo (histeresis + anti-atasco, puro).
     private final BearingDriver bearingDriver = new BearingDriver();
+    // Ruta oculta Vista Juego (opcion 1 de Miguel, 2026-12-23):
+    // rumbo con el que se planifico, syncs de giro sostenido, mapa
+    // planificado y freno de reintentos sin rejilla (fallback
+    // declarado en el indicador, sin log cada segundo).
+    private float hiddenPlannedDeg = Float.NaN;
+    private int hiddenTurnSyncs = 0;
+    private int hiddenPlannedMapKey = 0;
+    private long hiddenLastAttemptMs = 0L;
+    private boolean hiddenRouteUnavailable = false;
     private TextView tvHudTime;
     private TextView tvHudSteps;
     private TextView tvHudWeather;
@@ -2772,13 +2782,16 @@ public class MainActivity extends Activity implements SensorEventListener {
                 fix.getLatitude(), fix.getLongitude());
         requestMapData(fix.getLatitude(), fix.getLongitude());
         float speedMs = derivedSpeedMs(fix);
-        // Spec 019, slice 1 (transición): con camino activo, el rumbo
-        // NO pisa la cruceta: la llevan los pasos (onPathDirection).
-        // Sin camino, el conductor por rumbo es el fallback hasta que
-        // la 005 pinne la rejilla de colisión; cuando la rejilla
-        // exista, este fallback se retira (spec 021, R1/R6).
-        // Encargo calle 12 dic: en pausa segura el conductor por
-        // rumbo vuelve a mandar (locomoción libre, ruta pausada).
+        // Ruta oculta Vista Juego (opcion 1 de Miguel, 2026-12-23):
+        // caminando en GPS Real sin evento ni pausa segura, el
+        // destino oculto por rumbo+Meta manda y los pasos reales
+        // consumen el BFS; el fallback por rumbo solo conduce si no
+        // hay rejilla/destino (declarado en HUD y log, M4) o en
+        // pausa segura (locomocion libre, ruta pausada).
+        if (gameEngine != null && speedMs > 0.5f
+                && !emulatorNeedsInput() && !gameEngine.isSafeModePaused()) {
+            ensureHiddenRoute(fix);
+        }
         boolean fallbackDrives = gameEngine == null || !gameEngine.hasActivePath()
                 || gameEngine.isSafeModePaused();
         if (gameRenderer != null && speedMs > 0.5f) {
@@ -2812,6 +2825,79 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         refreshBearingIndicator();
         lastAvatarFix = fix;
+    }
+
+    /**
+     * Ruta oculta Vista Juego: mantiene destino oculto vigente
+     * mientras Miguel camina en GPS Real. Recalculo solo por
+     * eventos: cambio de mapa ROM, giro sostenido >=45 grados
+     * (2 syncs), fin de ruta o atasco (este ultimo dentro de
+     * GameEngine.consumePathStep, 3 s). Cero costo por frame: esto
+     * corre en el tick del HUD (1/s) y el BFS solo al recalcular.
+     * Sin rejilla o sin destino que avance, fallback por rumbo
+     * declarado (indicador + log) con reintento cada 10 s o al
+     * cambiar de mapa, nunca ruta inventada (M4).
+     */
+    private void ensureHiddenRoute(android.location.Location fix) {
+        float bearing = derivedBearingDeg(fix);
+        boolean bearingValid = !Float.isNaN(bearing);
+        float metaDeg = Float.NaN;
+        NextPointGuide guide = gameEngine.getNextPointGuide();
+        RouteNode node = guide != null ? guide.nextNode() : null;
+        if (node != null) {
+            metaDeg = HiddenRoutePlanner.bearingTo(fix.getLatitude(),
+                    fix.getLongitude(), node.lat, node.lon);
+        }
+        float desired = HiddenRoutePlanner.combineBearings(bearingValid,
+                bearing, !Float.isNaN(metaDeg), metaDeg);
+        if (Float.isNaN(desired)) return; // sin direccion real (R4)
+        int[] rom = gameEngine.getCurrentMap();
+        int mapKey = rom != null && rom.length >= 4
+                ? rom[0] * 100000 + rom[1] : 0;
+        boolean mapChanged = mapKey != 0 && hiddenPlannedMapKey != 0
+                && mapKey != hiddenPlannedMapKey;
+        if (gameEngine.isHiddenPathActive()) {
+            if (mapChanged) {
+                Log.i("GameEngine", "ruta oculta recalculo por cambio de mapa");
+                gameEngine.clearHiddenPath();
+            } else {
+                if (HiddenRoutePlanner.angularDiff(hiddenPlannedDeg, desired)
+                        >= HiddenRoutePlanner.RECALC_TURN_DEG) {
+                    hiddenTurnSyncs++;
+                } else {
+                    hiddenTurnSyncs = 0;
+                }
+                if (HiddenRoutePlanner.shouldRecalcForTurn(hiddenPlannedDeg,
+                        desired, hiddenTurnSyncs)) {
+                    Log.i("GameEngine", "ruta oculta recalculo por giro sostenido a "
+                            + Math.round(desired) + " grados");
+                    gameEngine.clearHiddenPath();
+                    hiddenTurnSyncs = 0;
+                } else {
+                    return; // ruta vigente: nada que hacer este tick
+                }
+            }
+        }
+        if (gameEngine.hasActivePath()) return; // otro camino manda (019)
+        long nowMs = System.currentTimeMillis();
+        if (!mapChanged && hiddenRouteUnavailable
+                && nowMs - hiddenLastAttemptMs < 10000L) {
+            return; // fallback declarado, reintento acotado
+        }
+        hiddenLastAttemptMs = nowMs;
+        if (gameEngine.planHiddenRoute(desired)) {
+            hiddenPlannedDeg = desired;
+            hiddenPlannedMapKey = mapKey;
+            hiddenTurnSyncs = 0;
+            hiddenRouteUnavailable = false;
+            // La cruceta pasa a los pasos del camino: soltar el
+            // fallback para que no empuje contra la ruta.
+            bearingDriver.reset();
+            releaseJoypad();
+        } else {
+            hiddenRouteUnavailable = true;
+            hiddenPlannedMapKey = mapKey;
+        }
     }
 
     /**
@@ -2890,7 +2976,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         } else if (retained == null) {
             tvBearingIndicator.setText("Rumbo: —");
         } else {
-            tvBearingIndicator.setText("Rumbo: " + cardinalLabel(retained));
+            tvBearingIndicator.setText("Rumbo: " + cardinalLabel(retained)
+                    + (hiddenRouteUnavailable ? " (sin ruta oculta)" : ""));
         }
     }
 
@@ -2914,6 +3001,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
                 == ControlModeManager.ControlMode.SOFA;
+        if (sofa && gameEngine.isHiddenPathActive()) {
+            // En Sofa manda el joystick: la ruta oculta no sobrevive.
+            gameEngine.clearHiddenPath();
+            hiddenPlannedDeg = Float.NaN;
+            hiddenTurnSyncs = 0;
+        }
         double distance = Double.NaN;
         float accuracyM = Float.NaN;
         if (sofa) {
