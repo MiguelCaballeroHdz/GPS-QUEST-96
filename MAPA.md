@@ -401,7 +401,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: diagnóstico Vista Juego del video 2026-12-23 cerrado en punto seguro el 2026-12-23; fila #14→#45→este tramo, punta de código este tramo sobre el #45.)
+EN CURSO: ruta oculta Vista Juego opción 1 de Miguel + disco de borde con pulso, con 97e4c40 rehecho integrado — segundo agente — 2026-12-23
 
 ## Siguiente paso
 
