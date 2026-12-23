@@ -21,6 +21,85 @@ siempre (decisión 2026-11-10).
 
 ## Estado actual (2026-12-23)
 
+- **Diagnóstico Vista Juego, video de Miguel 2026-12-23 15:07
+  (build #45 `0075a84` en su POCO; convive con el gate Modo Sofá
+  PASA completo de ese día, no lo borra):** jaló pasos 111→777,
+  Meta 3.9→3.7 km, rumbo cambia, dos combates completos con
+  controles y regreso al mapa. NO cerró: (1) avatar pegado contra
+  árboles/NPC largos tramos con pasos subiendo; (2) punto siguiente
+  resaltado no visible en el mapa con Meta a 3.7 km. Diagnóstico
+  con código leído en la punta #45, sin afirmar probado lo no visto
+  en el video:
+  1. **Avatar pegado — defecto de código + diseño que se comunica
+     mal.** Los pasos son podómetro hardware independiente
+     (`MainActivity.onSensorChanged`, TYPE_STEP_COUNTER): suben
+     camine el avatar o no; no prueban avance del sprite. El avatar
+     de Vista Juego solo se mueve si la cruceta que presiona
+     `BearingDriver` (fallback por rumbo, tick 1/s desde
+     `syncAvatarToRealGps`, velocidad >0.5 m/s) vence la colisión
+     ROM de árboles/NPC; no hay ruta ni deslizamiento en fallback
+     (la rejilla 005 sigue sin pinnar). Defecto encontrado y
+     corregido en este tramo: `BearingDriver.adopt()` reiniciaba
+     el reloj de atasco R3 en cada adopción de cardinal por
+     histéresis; con el rumbo urbano oscilando tras una frontera
+     (adoptar cada 1-2 syncs, «el rumbo cambia» del video) el
+     anti-atasco de 3 s de inmovilidad ROM nunca disparaba y la
+     cardinal retenida empujaba contra el obstáculo sin corrección.
+     Ahora adoptar no reinicia ese reloj (la adopción inicial sí
+     arranca su ventana); host test nuevo «esquina» en
+     `BearingDriverHostTest` (+6 comprobaciones). Diseño que queda
+     como decisión de Miguel, sin decidirla aquí: si la
+     perpendicular R3 también bloquea, el conductor entra en PAUSA
+     indefinida hasta que el rumbo cambie ≥45° (spec 021 R3 tal
+     cual; el indicador dice «Rumbo: pausa (atasco)»). Caminando
+     recto por una calle eso es atasco largo por diseño y choca
+     con el criterio POCO 5 («sin atasco >3 s»). Opciones:
+     A) reintentar la otra perpendicular cada N s mientras haya
+     movimiento real (recomendada: nunca exige girar en la calle y
+     acota el atasco); B) dejar la pausa hasta giro ≥45° y bajar
+     el criterio 5 a lo que R3 promete; C) atravesar NPC/árboles
+     en fallback (rompe la colisión del juego; no recomendada).
+     La cámara no es la causa: Vista Juego es la PPU de la ROM,
+     que sigue al sprite; si el sprite no cambia de casilla, la
+     vista no avanza aunque el GPS sí.
+  2. **Punto no visible a 3.7 km — diseño esperado mal comunicado,
+     sin defecto de dibujo encontrado.** El marcador de borde sí
+     existe y sí se dibuja en GPS Real: `refreshNextPoint` publica
+     el nodo cada tick del HUD (la etiqueta «Meta: 3.7 km» del
+     video prueba guía y nodo vivos), `GameRenderer.onDrawFrame`
+     lo pasa al mapa por frame e `IllustratedMapRenderer.
+     drawNextPoint` pega el disco al borde interior NDC 0.90 en la
+     dirección del punto cuando cae fuera de pantalla
+     (`clampToEdge` radial, spec 022: sin flecha). Lo que el diseño
+     no da: el disco de borde es estático (sin el pulso del disco
+     en pantalla), chico (ry 0.038 NDC) y a 0.90 puede quedar bajo
+     el HUD/controles según el lado; en video se pierde. No es
+     zoom: a 3.7 km ningún zoom 0.5x-4x mete el punto en pantalla.
+     Opciones para Miguel, sin decidirlas aquí: A) disco de borde
+     con pulso, más grande y con inset menor para salir de bajo
+     el HUD (recomendada: dentro de la 022 ya aprobada, sin
+     flecha); B) flecha de borde hacia el punto (la 022 la
+     descartó por rumbo que se congela; esta saldría de la
+     proyección del mapa, no de brújula); C) zoom automático
+     hasta incluir el punto (a 3.7 km el mapa se vuelve ilegible;
+     no recomendada).
+  - Verificado y cómo: lectura de código en la punta #45
+    (`BearingDriver`, `MainActivity.syncAvatarToRealGps`/
+    `refreshNextPoint`, `IllustratedMap.clampToEdge`/
+    `buildEdgeMarkerVerts`, `IllustratedMapRenderer.drawNextPoint`,
+    specs 021/022 y este MAPA completo); escenario «esquina»
+    reproducido con espejo en Python de la lógica NORMAL/R3
+    (viejo: PRESS alternando sin liberar; corregido: RELEASE a
+    los 3 s con despertar 3300; liberación caduca sigue adoptando
+    el rumbo actual). Sin JDK en la VM: la suite Java no se afirma
+    corrida aquí; corre en la PC de Miguel/opencode con el build.
+  - NO probado: nada en PC ni POCO de este tramo; el video no
+    muestra el indicador «Rumbo:» durante el atasco ni el lado del
+    borde donde debía caer el disco, así que la pausa R3 como
+    causa del tramo largo y el disco bajo HUD quedan como causas
+    probables, no hechos. Gate de calle sigue abierto: Vista
+    Juego no está cerrada.
+
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
   #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45.
@@ -249,7 +328,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: diagnóstico Vista Juego video 2026-12-23 (avatar pegado + punto fuera de pantalla) — segundo agente — 2026-12-23
+(Sin candado: diagnóstico Vista Juego del video 2026-12-23 cerrado en punto seguro el 2026-12-23; fila #14→#45→este tramo, punta de código este tramo sobre el #45.)
 
 ## Siguiente paso
 
@@ -911,6 +990,28 @@ Formato de cada reporte:
   siendo el de su PC. El aspecto visual del marcador, la
   distancia en vivo y la geovalla en calle quedan sin verificar
   hasta su gate.
+
+### 2026-12-23 — segundo agente (Takamura, diagnóstico Vista Juego)
+- Hecho: diagnóstico de los dos puntos del video 15:07 sobre el
+  #45 (ver Estado actual): corrección pequeña de código en
+  `BearingDriver.adopt()` + host test «esquina»; opciones de
+  producto (pausa R3 y disco de borde) especificadas sin
+  decidirlas. Rama apilada sobre el #45, candado puesto al
+  arrancar y retirado en este cierre.
+- Verificado (y cómo): código leído en la punta #45 y espejo
+  Python del escenario (viejo no libera, corregido libera a los
+  3 s; stale intacto). Sin JDK en VM: suite Java no corrida aquí.
+- Pendiente: decisión de Miguel en las dos opciones (tarjeta por
+  Saul al chat de equipo); build en su PC e instalación en POCO
+  de esta punta; prueba que cierra cada punto: (1) caminar GPS
+  Real junto a fila de árboles/NPC sin tocar pantalla, captura
+  del indicador «Rumbo:» y log — debe verse liberación +
+  perpendicular a los ~3 s de sprite quieto y avance o pausa
+  declarada, nunca empuje mudo largo; (2) con Meta >1 km, captura
+  del mapa completo — debe localizarse el disco magenta de borde
+  en el lado hacia el punto; si queda bajo HUD, anotar el lado.
+- No probado: PC/POCO de este tramo; causa exacta del tramo largo
+  del video (oscilación vs pausa R3) sin el indicador en cuadro.
 
 ## Notas de revisión
 
