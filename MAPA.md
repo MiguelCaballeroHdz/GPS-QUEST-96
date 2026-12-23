@@ -47,18 +47,91 @@ siempre (decisión 2026-11-10).
      cardinal retenida empujaba contra el obstáculo sin corrección.
      Ahora adoptar no reinicia ese reloj (la adopción inicial sí
      arranca su ventana); host test nuevo «esquina» en
-     `BearingDriverHostTest` (+6 comprobaciones). Diseño que queda
-     como decisión de Miguel, sin decidirla aquí: si la
-     perpendicular R3 también bloquea, el conductor entra en PAUSA
-     indefinida hasta que el rumbo cambie ≥45° (spec 021 R3 tal
-     cual; el indicador dice «Rumbo: pausa (atasco)»). Caminando
-     recto por una calle eso es atasco largo por diseño y choca
-     con el criterio POCO 5 («sin atasco >3 s»). Opciones:
-     A) reintentar la otra perpendicular cada N s mientras haya
-     movimiento real (recomendada: nunca exige girar en la calle y
-     acota el atasco); B) dejar la pausa hasta giro ≥45° y bajar
-     el criterio 5 a lo que R3 promete; C) atravesar NPC/árboles
-     en fallback (rompe la colisión del juego; no recomendada).
+     Evidencia adicional de Miguel (relay Saul 2026-12-23):
+     «solo estamos chocando contra las mismas paredes, todas las
+     pruebas que tenemos en video son en el mismo punto por que no
+     logramos hacer salir de ahi con el modo mapa». El modo mapa
+     no lo saca por desacople confirmado en código: la vista
+     (ViewModeContract/GameRenderer.ppuFullscreen) solo decide qué
+     se dibuja; la posición en tiles es estado de la ROM y nadie
+     la reubica al cambiar de vista ni al moverse el GPS. La
+     posición GPS/mapa (ControlModeManager) y la casilla ROM son
+     dos mundos sin puente de reubicación: al volver a Vista Juego
+     el sprite sigue en el mismo tile atrapado. En Sofá el
+     joystick mueve la posición simulada del mapa y alimenta la
+     cruceta, pero en GPS Real caminando no hay ningún mecanismo
+     que saque al sprite de su zona: el conductor por rumbo solo
+     empuja cardinales contra la colisión.
+     **Desatasco simple DESCARTADO por Miguel (2026-12-23, relay
+     Saul):** girar/perpendicular y reubicar dirección produce
+     ping-pong entre paredes (camina en sentido contrario hasta
+     la otra pared y regresa por sus pasos en bucle); el juego es
+     laberinto con entrada y salida (orilla, ladito, callejón,
+     túnel). Queda expirada por nombre la propuesta anterior de
+     este diagnóstico «reintentar la otra perpendicular cada N s»
+     y también la pausa hasta giro ≥45° como salida: ninguna de
+     las dos se implementa.
+     **FRENO de Miguel antes de código (2026-12-23, relay Saul):**
+     «Antes de que takamura escriba el código / Necesito saber
+     que va implementar / Cómo lo va implementar / Opciones
+     alternas / Tiempo de trabajo». Ninguna línea nueva se
+     implementa hasta que Miguel elija opción. El commit de
+     código ya empujado en esta rama antes del freno
+     (`97e4c40`, reloj de atasco R3 + host test) queda congelado
+     sin mover: Miguel decide si entra, se descarta o se rehace
+     dentro de la opción elegida; no se fusiona nada por él.
+     **Propuesta: ruta oculta en Vista Juego (sin dibujarla).**
+     La infraestructura ya existe y está sin conectar:
+     `CollisionGrid` (rejilla de colisión nativa por mapa, hasta
+     256x256 casillas, 1 byte por casilla),
+     `Pathfinder.findPath` (BFS puro host-testeable; los mapas
+     son pequeños, A* no aporta según su propio diseño),
+     `PathFollower` (un paso real = una dirección, anti-atasco
+     propio) y `GameEngine.setPathDestination`, que nadie llama
+     hoy en caminata libre: por eso manda el fallback por rumbo.
+     Diseño: al caminar en GPS Real, elegir destino oculto =
+     casilla transitable de borde/salida del mapa actual en la
+     dirección que combinan rumbo GPS y Meta siguiente, calcular
+     BFS sobre la rejilla y consumir direcciones con pasos reales
+     sin pintar camino ni flecha; recalcular solo al cambiar de
+     mapa, al girar el rumbo ≥45° sostenido, al agotarse la ruta
+     o al atascarse 3 s. En el mapa de ciudad nada cambia: el
+     jugador elige la calle, sin camino fijo visible ni flecha
+     principal; la ruta oculta solo atraviesa el laberinto de
+     tiles en sentido correcto. Costo desde el código real:
+     rejilla típica de mapa ROM pequeña (decenas de casillas por
+     lado; techo 256x256 = 65.536 casillas), BFS O(casillas) con
+     arreglo de padres int[w*h] — en el techo ~256 KB
+     transitorios y un barrido único por recálculo, no por frame;
+     recálculo acotado a eventos (mapa/giro/fin/atasco),
+     presupuesto por frame cero en régimen porque PathFollower
+     solo entrega una dirección por paso real. Riesgo honesto: si
+     la rejilla nativa no está disponible para el mapa actual
+     (spec 005 pendiente) o devuelve null, no hay ruta y se cae
+     al fallback actual declarándolo en log/HUD, nunca ruta
+     inventada (M4).
+     Opciones para Miguel (una recomendación):
+     A) **Ruta oculta completa sobre la infraestructura 019**
+     (recomendada): conectar destino oculto por rumbo+Meta,
+     BFS existente, recálculo por eventos, log de ruta/atasco
+     para la hoja. Tiempo estimado: 1 revista de implementación
+     + host tests, build y gate en su ventana. Cierra el
+     ping-pong por diseño: la ruta sale por la entrada/salida
+     real del laberinto.
+     B) **Ruta oculta mínima solo anti-atasco:** fallback por
+     rumbo como hoy y, al atascarse 3 s, BFS corto hasta la
+     casilla transitable más cercana en dirección del rumbo
+     (salir de la esquina), luego volver al fallback. Más
+     simple, pero puede re-atascarse en la siguiente pared y
+     no garantiza salir de la zona. Tiempo: media revista +
+     host tests. No es ping-pong ciego porque el BFS conoce
+     la colisión, pero es parche, no travesía.
+     C) **Reubicar el sprite al entrar a Vista Juego** según
+     posición GPS/mapa (puente de desacople): teletransporte
+     declarado a casilla transitable cercana. Rompe la
+     continuidad del juego y la regla anti-teletransporte del
+     avatar; no recomendada. Tiempo: 1 revista + riesgo de
+     estado ROM.
      La cámara no es la causa: Vista Juego es la PPU de la ROM,
      que sigue al sprite; si el sprite no cambia de casilla, la
      vista no avanza aunque el GPS sí.
@@ -1003,11 +1076,13 @@ Formato de cada reporte:
   3 s; stale intacto). Sin JDK en VM: suite Java no corrida aquí.
 - Pendiente: decisión de Miguel en las dos opciones (tarjeta por
   Saul al chat de equipo); build en su PC e instalación en POCO
-  de esta punta; prueba que cierra cada punto: (1) caminar GPS
-  Real junto a fila de árboles/NPC sin tocar pantalla, captura
-  del indicador «Rumbo:» y log — debe verse liberación +
-  perpendicular a los ~3 s de sprite quieto y avance o pausa
-  declarada, nunca empuje mudo largo; (2) con Meta >1 km, captura
+  de esta punta; prueba que cierra cada punto: (1) criterio reforzado de
+  Miguel: salir de la zona atrapada y avanzar a otra área
+  siguiendo la ruta oculta en sentido correcto sin regresar por
+  sus pasos — video continuo desde el mismo punto de las
+  pruebas, captura de casilla/mapa ROM al inicio y al salir a
+  otra área y log de ruta (destino oculto, recálculos, atascos);
+  desatascarse en el sitio no cierra; (2) con Meta >1 km, captura
   del mapa completo — debe localizarse el disco magenta de borde
   en el lado hacia el punto; si queda bajo HUD, anotar el lado.
 - No probado: PC/POCO de este tramo; causa exacta del tramo largo
