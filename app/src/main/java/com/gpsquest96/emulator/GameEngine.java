@@ -11,6 +11,7 @@ import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.CollisionGrid;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.PathFollower;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.Route;
@@ -105,6 +106,10 @@ public class GameEngine {
     // hasActivePath() para no pisar la cruceta con el rumbo.
     private volatile PathFollower pathFollower;
     private final Object pathLock = new Object();
+    // Ruta oculta Vista Juego (opcion 1 de Miguel, 2026-12-23): true
+    // si el camino activo es el destino oculto por rumbo+Meta y no un
+    // destino elegido (019 M5). Se limpia con el camino.
+    private volatile boolean hiddenPathActive = false;
 
     // Spec 019, slice 2: auto-desatorar + botón Desatorar (M6/M7). El
     // handler lleva el enfriamiento del botón; el auto-desatorar se
@@ -929,16 +934,85 @@ public class GameEngine {
         }
         synchronized (pathLock) {
             pathFollower = new PathFollower(grid, path, map[3], map[2], tileX, tileY);
+            hiddenPathActive = false;
         }
         Log.i(TAG, "019 camino activo: " + path.size() + " pasos a ("
                 + tileX + "," + tileY + ") en " + map[0] + "/" + map[1]);
         return true;
     }
 
+    /**
+     * Ruta oculta Vista Juego (opcion 1 de Miguel, 2026-12-23):
+     * planifica el destino oculto del mapa ROM actual en la
+     * direccion deseada (rumbo GPS + Meta, combinados por
+     * HiddenRoutePlanner) y activa el camino BFS existente. La ruta
+     * no se dibuja; la consumen los pasos reales (M3). Sin rejilla
+     * o sin destino que avance no hay ruta (M4): devuelve false y
+     * el llamador cae al fallback por rumbo declarandolo en HUD/log.
+     * El recalculo por atasco vive en consumePathStep (3 s sin
+     * cambio ROM: paso lateral + BFS nuevo al mismo destino); el de
+     * giro/mapa/fin lo dispara MainActivity volviendo a llamar aqui.
+     *
+     * @return true si quedo ruta oculta activa.
+     */
+    public boolean planHiddenRoute(float desiredDeg) {
+        if (emulatorBridge == null || Float.isNaN(desiredDeg)) return false;
+        int[] map = emulatorBridge.getCurrentMap();
+        if (map == null || map.length < 4) return false;
+        CollisionGrid grid = emulatorBridge.getCollisionGrid(map[0], map[1]);
+        if (grid == null) {
+            Log.i(TAG, "ruta oculta sin rejilla para " + map[0] + "/" + map[1]
+                    + " (M4: fallback por rumbo declarado)");
+            return false;
+        }
+        int[] dest = HiddenRoutePlanner.chooseDestination(
+                grid, map[3], map[2], desiredDeg);
+        if (dest == null) {
+            Log.i(TAG, "ruta oculta sin destino que avance desde ("
+                    + map[3] + "," + map[2] + ") rumbo "
+                    + Math.round(desiredDeg) + " en " + map[0] + "/" + map[1]
+                    + " (M4: fallback por rumbo declarado)");
+            return false;
+        }
+        java.util.List<Pathfinder.Direction> path = Pathfinder.findPath(
+                grid, map[3], map[2], dest[0], dest[1]);
+        if (path.isEmpty()) {
+            Log.i(TAG, "ruta oculta sin camino BFS a (" + dest[0] + ","
+                    + dest[1] + ") (M4: fallback por rumbo declarado)");
+            return false;
+        }
+        synchronized (pathLock) {
+            pathFollower = new PathFollower(grid, path, map[3], map[2],
+                    dest[0], dest[1]);
+            hiddenPathActive = true;
+        }
+        Log.i(TAG, "ruta oculta activa: casilla (" + map[3] + "," + map[2]
+                + ") destino oculto (" + dest[0] + "," + dest[1] + ") "
+                + path.size() + " pasos rumbo " + Math.round(desiredDeg)
+                + " mapa " + map[0] + "/" + map[1]);
+        return true;
+    }
+
+    /** true si el camino activo es la ruta oculta de Vista Juego. */
+    public boolean isHiddenPathActive() {
+        return hiddenPathActive && hasActivePath();
+    }
+
+    /** Limpia solo la ruta oculta (giro/mapa/Sofa); otro camino no. */
+    public void clearHiddenPath() {
+        synchronized (pathLock) {
+            if (hiddenPathActive) {
+                pathFollower = null;
+                hiddenPathActive = false;
+            }
+        }
+    }
+
     /** Spec 019, slice 1: limpia el camino activo, si lo hay. */
     public void clearPath() {
         synchronized (pathLock) {
             pathFollower = null;
+            hiddenPathActive = false;
         }
     }
 
@@ -1030,11 +1104,18 @@ public class GameEngine {
                 Log.i(TAG, "019 camino obsoleto por cambio de mapa "
                         + map[0] + "/" + map[1] + ", se limpia");
                 pathFollower = null;
+                hiddenPathActive = false;
                 return;
             }
             long nowMs = System.currentTimeMillis();
             pathFollower.noteRomPosition(map[3], map[2], nowMs);
             if (pathFollower.isStuck(nowMs) && !pathFollower.hasUnstickAttempt()) {
+                if (hiddenPathActive) {
+                    Log.i(TAG, "ruta oculta atasco 3 s en (" + map[3] + ","
+                            + map[2] + "): recalculo BFS al destino oculto ("
+                            + pathFollower.destX() + "," + pathFollower.destY()
+                            + ")");
+                }
                 pathFollower.markUnstickAttempted();
                 Pathfinder.Direction lateral = UnstuckHandler.lateralStep(
                         pathFollower.grid(), map[3], map[2],
@@ -1057,12 +1138,14 @@ public class GameEngine {
                         Log.i(TAG, "019 atascado: sin camino desde (" + nx + "," + ny
                                 + ") tras el paso lateral, pausa (M6)");
                         pathFollower = null;
+                hiddenPathActive = false;
                         pathPaused = true;
                     }
                 } else {
                     Log.i(TAG, "019 atascado sin paso lateral en (" + map[3] + "," + map[2]
                             + "), pausa (M6)");
                     pathFollower = null;
+                hiddenPathActive = false;
                     pathPaused = true;
                 }
             } else {
@@ -1071,6 +1154,7 @@ public class GameEngine {
                     Log.i(TAG, "019 destino alcanzado ("
                             + pathFollower.destX() + "," + pathFollower.destY() + ")");
                     pathFollower = null;
+                hiddenPathActive = false;
                 }
             }
         }
@@ -1184,6 +1268,7 @@ public class GameEngine {
             if (map == null || map.length < 4) return;
             if (pathFollower.isStaleForMap(map[0], map[1])) {
                 pathFollower = null;
+                hiddenPathActive = false;
                 return;
             }
             int destX = pathFollower.destX();
@@ -1194,6 +1279,7 @@ public class GameEngine {
                 Log.i(TAG, "019 reanudado sin camino desde (" + map[3] + ","
                         + map[2] + "), camino limpio (M4)");
                 pathFollower = null;
+                hiddenPathActive = false;
                 return;
             }
             pathFollower = new PathFollower(pathFollower.grid(), newPath,
