@@ -249,7 +249,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: diagnóstico de precisión 022 cerrado en punto seguro el 2026-12-23; fila #14→#45, punta de código el tramo #45 sobre el #44.)
+EN CURSO: diagnóstico Vista Juego video 2026-12-23 (avatar pegado + punto fuera de pantalla) — segundo agente — 2026-12-23
 
 ## Siguiente paso
 
@@ -940,3 +940,4 @@ Formato de cada nota:
   8. **Save state desde el menú del emulador con reanudación automática** al abrir el juego, sin pasar por la intro cada vez.
 - Lo que SÍ funciona (no romper): dos combates reales completos en GPS Real, encuentro a pantalla completa caminando, guardado real, Modo Sofá con joystick, mapa pergamino con POI.
 - Siguiente encargo (orden): 1) controles automáticos en combate/eventos; 2) CAMBIAR MODO forzable + Modo Seguro que no congele (diagnóstico primero, en el reporte); 3) pasos/clima; 4) caché de mapa; 5) menú unificado + save state con reanudación; 6) transición de encuentro. Rama + PR por cambio lógico, sin afirmar probado lo no probado en PC/POCO. Criterios 6/8/9/10 y volcado 005 siguen pendientes de Miguel.
+
