@@ -1,8 +1,32 @@
 # GPS Quest '96
 
-> **Estado (2026-12-19):** fila de fusión única vigente: **#14 → #15 →
+> **Estado (2026-12-23):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36**. El #36 porta los tests D-TIM-1/D-TIM-3
+> #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45 →
+> #46 → #47**.
+> El #47 (opción 1 de Miguel, 2026-12-23) implementa la ruta
+> oculta de Vista Juego (destino de borde/salida por rumbo+Meta,
+> BFS sin dibujar camino; fallback declarado sin rejilla) y el
+> disco de borde con pulso más grande y menos pegado; el #46 es
+> el diagnóstico del video de ese día. Sin probar en PC/POCO:
+> gate saliendo de la zona a otra área, fusión de Miguel.
+> El #45 (sesión GPS 2026-12-23, Saul) diagnostica la llegada
+> bloqueada por precisión sin cambiar su semántica: dentro del
+> radio con fix impreciso, la etiqueta dice «Meta: N m · espera
+> GPS ±A m» y el log lo deja asentado para la hoja del gate.
+> El #44 es la **implementación de la spec 022** (revista
+> 2026-12-21 14:30, corrección Saul 14:00): punto siguiente
+> resaltado en color con geovalla y distancia «Meta: N m», sin
+> camino fijo ni flecha; el #43 es el restack de la spec
+> 022 sobre el #40 y el #42 se cerró sin fusionar con nota
+> (superseded). Sin probar en PC/POCO: el gate corre sobre el
+> build de este tramo, primero en Modo Sofá y después en calle
+> con luz. El #40 es solo
+> documentación (revista 2026-12-21 08:30: fila y build del
+> gate asentados; la app es la del #39). El #39 corrige la
+> inversión norte-sur del joystick en Modo Sofá
+> (`ControlsPolicy.sofaStep`, host 17 → 24; sin probar en
+> PC/POCO). El #36 porta los tests D-TIM-1/D-TIM-3
 > del #12 a la fila (solo tests host + MAPA/README; la app es la
 > del #35). El #31 es solo documentación sobre el #30; el
 > #32 es la **spec 021** (conductor por rumbo GPS sin atasco
@@ -12,25 +36,32 @@
 > rumbo no interactivo** en mapa GPS Real; el #35 es la
 > **implementación de la 021** (revista 20:30 del 2026-12-18:
 > histéresis de cardinal, anti-atasco del fallback, sin rumbo
-> inventado e indicador R5, con host tests verdes; sin probar en
-> PC/POCO, gate de calle pendiente). La spec 020 está **absorbida**
+> inventado e indicador R5, con host tests verdes; build
+> verificado en PC/POCO la noche del 2026-12-19 sobre la punta
+> #36 —interior en verde, gate de calle pendiente—); el #37 es
+> solo documentación de ese estado. La spec 020 está **absorbida**
 > en la fila (sus slices 1–4 se fusionaron en `004-slice-5`,
 > ancestro de la cadena): los PR #8, #9 y #11 se cerraron sin
 > fusionar el 2026-12-18 con nota, y el #12 se cerró sin fusionar
 > el 2026-12-19 tras portar sus tests D-TIM-1/D-TIM-3 en el #36.
 > El #19, superseded por el #29, también se cerró sin
 > fusionar. El #18 y el #10 ya se fusionaron el 2026-12-15. La
-> punta de código es el **#35**; el #30 (fix «GPS apagado») ya está
+> punta de código es el **#47** (diagnóstico de precisión 022 sobre el #44, implementación 022 sobre
+> el #39 `30cc59a`; sin probar en PC/POCO: el build a compilar
+> para el gate es este, primero Sofá y después calle con luz); el #30 (fix «GPS
+> apagado») ya está
 > instalado en el POCO (reporte de Miguel 08:40 recogido por Saul:
 > arranque sin crash, caché reutilizada, sin la leyenda falsa «GPS
 > apagado», save sin intro; su gate de calle se corre sobre el
-> build del #35). Estado completo y siguiente paso:
+> build del #39). Estado completo y siguiente paso:
 > [`MAPA.md`](MAPA.md); registro vivo de sesiones:
 > [`ESTADO.md`](ESTADO.md). Nada de la cadena está probado en la
 > PC/POCO de Miguel salvo lo que el MAPA declara probado (gate capa
 > 1, la instalación del #29 del 2026-12-15, la prueba de calle del
-> 17 dic sobre un build aún sin confirmar y la instalación del #30
-> del 2026-12-18 sin gate de calle).
+> 17 dic sobre un build aún sin confirmar, la instalación del #30
+> del 2026-12-18 sin gate de calle y el build del #36 instalado
+> el 2026-12-19 con interior verificado y gate de calle
+> pendiente).
 
 Juego Android retro de 8 bits a color en el mundo real: caminas tu ciudad
 real sobre un mapa ilustrado estilo pergamino (datos OSM reales, caché

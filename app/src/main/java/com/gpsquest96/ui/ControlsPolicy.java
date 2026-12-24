@@ -78,4 +78,24 @@ public final class ControlsPolicy {
         if (needsInput) return JoystickAction.JOYPAD_ONLY;
         return JoystickAction.IGNORE;
     }
+
+    /**
+     * Paso de la posicion simulada en Modo Sofa: joystick a lat/lon.
+     * El joystick entrega y positivo hacia ABAJO en pantalla
+     * (JoystickView: dy = touchY - centerY), asi que empujar hacia
+     * arriba (y negativo) es norte: la latitud SUBE. Antes el
+     * cableado sumaba +y a la latitud y el mapa caminaba al reves
+     * en norte-sur mientras la cruceta de la ROM iba bien
+     * (auditoria sesion GPS 2026-12-21, video de atasco 2026-12-20).
+     * Devuelve {lat, lon} nuevos; sin magnitud devuelve el origen.
+     */
+    public static double[] sofaStep(double lat, double lon,
+            float x, float y, double stepM) {
+        double mag = Math.sqrt(x * x + y * y);
+        if (mag == 0.0 || stepM == 0.0) return new double[]{lat, lon};
+        double newLat = lat + (-y / mag * stepM) / 111320.0;
+        double newLon = lon + (x / mag * stepM)
+                / (111320.0 * Math.cos(Math.toRadians(lat)));
+        return new double[]{newLat, newLon};
+    }
 }
