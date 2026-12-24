@@ -40,8 +40,21 @@ public final class ViewModeContract {
     public static final int STATE_MENU = 4;
     public static final int STATE_PAUSE = 5;
 
+    // Histéresis anti-parpadeo (encargo calle 12 dic, ítem 6): la
+    // vista obedece estados SOSTENIDOS, no frames sueltos. BATTLE abre
+    // tras 2 frames seguidos; MAP solo devuelve al mapa tras 25 frames
+    // seguidos (~0,4 s). El candado de encuentro ignora MAP hasta ver
+    // el primer BATTLE estable (con caducidad de seguridad).
+    static final int BATTLE_FRAMES_TO_OPEN = 2;
+    static final int MAP_FRAMES_TO_CLOSE = 25;
+    static final int ENCOUNTER_LOCK_MAX_FRAMES = 1800; // ~30 s
+
     private Mode mode;
     private boolean shownFull;
+    private int consecutiveBattle = 0;
+    private int consecutiveMap = 0;
+    private boolean encounterLock = false;
+    private int encounterLockFrames = 0;
 
     public ViewModeContract(Mode mode, boolean shownFull) {
         this.mode = (mode == null) ? Mode.MAPA_AUTO : mode;
@@ -78,25 +91,63 @@ public final class ViewModeContract {
     }
 
     /**
-     * Cambio de estado del emulador (spec 016). En manual blindado
-     * nunca cambia la vista (M10). En auto: BATTLE a pantalla
-     * completa, MAP de vuelta al mapa; BOOT/INTRO no abren el mapa y
-     * MENU/PAUSE no cambian la vista.
+     * Muestra por frame del estado del emulador (spec 016 + ítem 6).
+     * Debe llamarse una vez por frame renderizado: la histéresis
+     * cuenta frames consecutivos. En manual blindado nunca cambia la
+     * vista (M10). En auto: BATTLE sostenido abre el emulador, MAP
+     * sostenido devuelve al mapa; BOOT/INTRO/MENU/PAUSE reinician los
+     * contadores sin cambiar la vista. Devuelve la vista solo cuando
+     * CAMBIA (null si se queda como está).
      *
-     * @return vista a mostrar, o null si no cambia
+     * @return vista a mostrar si cambia, o null
      */
     public Boolean onEmulatorState(int stateCode) {
         if (isManual()) return null;
         switch (stateCode) {
             case STATE_BATTLE:
-                shownFull = true;
-                return Boolean.TRUE;
+                consecutiveBattle++;
+                consecutiveMap = 0;
+                if (encounterLock) {
+                    encounterLockFrames++;
+                    if (consecutiveBattle >= BATTLE_FRAMES_TO_OPEN) {
+                        encounterLock = false; // batalla estable: candado fuera
+                    }
+                }
+                if (!shownFull && consecutiveBattle >= BATTLE_FRAMES_TO_OPEN) {
+                    shownFull = true;
+                    return Boolean.TRUE;
+                }
+                return null;
             case STATE_MAP:
-                shownFull = false;
-                return Boolean.FALSE;
+                consecutiveMap++;
+                consecutiveBattle = 0;
+                if (encounterLock) {
+                    // Encuentro inyectado: ignorar MAP hasta el primer
+                    // BATTLE estable (la animación de entrada clasifica
+                    // MAP unos frames). Caducidad de seguridad: si la
+                    // batalla nunca llega, el candado no atrapa la vista.
+                    if (++encounterLockFrames < ENCOUNTER_LOCK_MAX_FRAMES) {
+                        return null;
+                    }
+                    encounterLock = false;
+                }
+                if (shownFull && consecutiveMap >= MAP_FRAMES_TO_CLOSE) {
+                    shownFull = false;
+                    return Boolean.FALSE;
+                }
+                return null;
             default:
+                consecutiveBattle = 0;
+                consecutiveMap = 0;
                 return null;
         }
+    }
+
+    private void resetHysteresis() {
+        consecutiveBattle = 0;
+        consecutiveMap = 0;
+        encounterLock = false;
+        encounterLockFrames = 0;
     }
 
     /**
@@ -108,6 +159,10 @@ public final class ViewModeContract {
     public Boolean onWildEncounter() {
         if (isManual()) return null;
         shownFull = true;
+        encounterLock = true;
+        encounterLockFrames = 0;
+        consecutiveBattle = 0;
+        consecutiveMap = 0;
         return Boolean.TRUE;
     }
 
@@ -121,6 +176,7 @@ public final class ViewModeContract {
     public Boolean onRomLoaded() {
         if (isManual()) return null;
         shownFull = true;
+        resetHysteresis();
         return Boolean.TRUE;
     }
 
@@ -133,6 +189,7 @@ public final class ViewModeContract {
      * @return vista a mostrar (nunca null)
      */
     public Boolean onPlayerToggle() {
+        resetHysteresis();
         if (shownFull) {
             mode = Mode.MAPA_AUTO;
             shownFull = false;
