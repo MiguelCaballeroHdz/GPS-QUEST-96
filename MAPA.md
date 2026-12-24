@@ -173,9 +173,38 @@ siempre (decisión 2026-11-10).
     probables, no hechos. Gate de calle sigue abierto: Vista
     Juego no está cerrada.
 
+- **Ruta oculta opción 1 implementada (decisión de Miguel
+  2026-12-23, «1» y «Así» al rehacer el 97e4c40 dentro; tramo
+  apilado sobre el #46, rama
+  `impl/ruta-oculta-vista-juego-2026-12-23`):** destino oculto
+  elegido por `HiddenRoutePlanner` (clase pura nueva: casilla
+  transitable alcanzable que más avanza en la dirección rumbo
+  GPS 0.65 + Meta 0.35, bono de borde/salida, sin avance = sin
+  destino M4), camino BFS existente consumido con pasos reales;
+  recálculo solo por eventos (cambio de mapa, giro sostenido
+  ≥45° en 2 syncs, fin de ruta, atasco 3 s en
+  `consumePathStep`), cero costo por frame en régimen. Sin
+  rejilla o sin destino: fallback por rumbo declarado en HUD
+  («sin ruta oculta») y log, reintento acotado 10 s, nunca ruta
+  inventada. La ruta no se dibuja y el mapa de ciudad no cambia
+  (spec 022 intacta). El arreglo del reloj anti-atasco R3 del
+  97e4c40 queda integrado y revisado dentro de esta opción como
+  fallback cuando no hay ruta; la historia del #46 no se
+  reescribió. Disco de borde del punto siguiente: pulso como el
+  disco en pantalla, radio 0.038→0.055 NDC e inset 0.90→0.82
+  para salir de bajo el HUD, dentro de la 022 sin flecha.
+  Recuperación tras reinicio 2026-12-23 noche: la rama ya traía
+  candado + planificador + GameEngine + MainActivity + disco
+  aterrizados (punta `e5986ae`); este cierre verificó local =
+  rama en los 10 archivos, retiró el candado y abrió el PR.
+  NO probado en PC/POCO: build y gate son de Miguel (ver
+  Siguiente paso); suite Java no corrida en VM sin JDK, espejo
+  Python del planificador sí (laberinto sale por el hueco,
+  encerrado = sin destino, sin datos = NaN).
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45.
+  #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45 →
+  #46 → #47 (ruta oculta opción 1 + disco de borde, este tramo).
   El #45 (sesión GPS 2026-12-23 06:00, Saul) es diagnóstico de
   llegada bloqueada por precisión, apilado sobre el #44 sin
   cambiar la semántica de llegada: si el jugador está dentro del
@@ -401,7 +430,8 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-EN CURSO: ruta oculta Vista Juego opción 1 de Miguel + disco de borde con pulso, con 97e4c40 rehecho integrado — segundo agente — 2026-12-23
+Sin candado vigente (ruta oculta opción 1 cerrada 2026-12-23,
+candado retirado en este cierre).
 
 ## Siguiente paso
 
@@ -463,7 +493,7 @@ EN CURSO: ruta oculta Vista Juego opción 1 de Miguel + disco de borde con pulso
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #45 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #47 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
    el #12 (solo aterrizaje de tests), los #8/#9/#11/#19 ya cerrados ni
@@ -1087,6 +1117,40 @@ Formato de cada reporte:
   en el lado hacia el punto; si queda bajo HUD, anotar el lado.
 - No probado: PC/POCO de este tramo; causa exacta del tramo largo
   del video (oscilación vs pausa R3) sin el indicador en cuadro.
+
+### 2026-12-23 — segundo agente (Takamura, ruta oculta opción 1)
+- Hecho: implementación de la opción 1 elegida por Miguel
+  (ruta oculta completa + disco de borde con pulso) en tramo
+  apilado sobre el #46, con el arreglo R3 del 97e4c40 integrado
+  y revisado dentro como fallback. Commits: candado `c9c74e8`,
+  planificador puro + host test `03cd97c`, GameEngine
+  `aec9455`, MainActivity `eedb320`, disco de borde `e5986ae`,
+  cierre MAPA en este commit. La corrida se interrumpió por
+  reinicio antes del cierre; la recuperación verificó en vivo
+  que la rama ya traía los 5 commits aterrizados y que los 10
+  archivos locales son idénticos a la rama, sin duplicar nada.
+- Verificado (y cómo): lectura de código de los 5 commits;
+  espejo Python de `HiddenRoutePlanner` (destino norte en
+  laberinto sale por el hueco a la otra zona, encerrado = sin
+  destino, combinación rumbo+Meta y NaN sin datos); host test
+  nuevo con 26 comprobaciones registrado en run-java.sh/.ps1
+  pero NO corrido en VM (sin JDK); preflight: sin cambios
+  Gradle/dependencias/recursos, hilos con pathLock existente y
+  log/HUD en hilo principal.
+- Pendiente: build en PC de Miguel/opencode sobre esta punta,
+  instalación en POCO y gate que cierra: video continuo desde
+  el mismo punto de las pruebas, GPS Real sin tocar pantalla,
+  avatar saliendo de la zona atrapada a otra área en sentido
+  correcto sin regresar por sus pasos, captura de casilla/mapa
+  al inicio y al salir, log de ruta (destino oculto,
+  recálculos, atascos o «sin ruta oculta» declarado), y con
+  Meta mayor a 1 km captura del disco magenta de borde hacia
+  el punto. Revisión de Saul. Fusión #14 → #47 por Miguel tras
+  los gates, golpe a golpe reverificando en vivo.
+- No probado: nada en PC ni POCO de este tramo; si la rejilla
+  nativa no está disponible en el mapa de la zona atrapada, la
+  ruta oculta no existirá ahí y mandará el fallback declarado:
+  el log del gate lo dirá, no se afirma lo contrario.
 
 ## Notas de revisión
 
