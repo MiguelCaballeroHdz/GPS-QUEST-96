@@ -7,7 +7,10 @@ tipados ni validación de los datos del juego.
 
 Spec: `specs/004-mapeo-global-dinamico/spec.md` (APROBADO 2026-11-06).
 
-Referencias de decisiones: §2 (D1-D3) y §12 (D-01…D-05) de la spec.
+Referencias de decisiones: §2 (D1-D3) de la spec. Corrección 2026-11-10:
+el plan citaba "§12 (D-01…D-05) de la spec", pero la spec aprobada tiene
+9 secciones: no existe §12. Las D-01…D-05 del archivo pertenecen a la
+spec 015, no a la 004.
 
 ## Reglas del plan
 
@@ -109,30 +112,99 @@ Referencias de decisiones: §2 (D1-D3) y §12 (D-01…D-05) de la spec.
   de trabajo de 250 m entra en pantalla y los POIs de 217/239 m se pintan. El buffer GL
   se reutiliza (spec 002 RF-02). En POCO: 619→676 celdas pintadas (antes 13), 605 de
   calle, 12 de amenity, 1 de comercio y 70 de nodo de ruta (antes 3), a 59,7 fps.
-  Pendiente: cubrir también los diagonales del corredor (hoy el fetch llega a ~208 m en
-  diagonal y a ~270 m en los ejes).
+  Follow-up 2026-11-09: diagonales cubiertas (9 centros: ancla + 4 cardinales + 4
+  diagonales a spanM; alcance ~270 m también en diagonal, antes ~208 m). Clave de
+  caché nueva `corr9_` (las entradas viejas `corr_` de 5 centros no se reutilizan).
+  Host `OsmClassifyHostTest` 55 comprobaciones (19 nuevas de geometría del corredor).
+  `BUILD_TAG 2026-11-09+spec004-corredor-diagonal`. Verificación en POCO pendiente.
 
 ### Slice 3 — Doble validación en modo lectura
 
 - **Objetivo:** medir las tres señales sin mover nada.
-- **Archivos:** lectura de estado del emulador (JNI), `GameEngine`.
+- **Archivos:** `route/RouteValidator.java` (nuevo, Java puro), `GameEngine`
+  (cableado), `ControlModeManager` + `LocationService` (precisión del fix
+  y contador de fixes), host test `RouteValidatorHostTest`.
 - **Tareas:**
   - Snapshot de posición ROM en VBlank; comparación por fix GPS.
   - Loguear las tres señales (llegada / consumo / destino) y marcar lecturas dudosas.
   - Cero escrituras: no avanza `posicion`.
 - **Criterios:** §7.9, §7.10 y §7.11 en una sesión de calle.
 - **Depende de:** 016 (identidad de mapa por perfil) para no leer offsets fijos de Gen 2.
+- **Estado: HECHO 2026-11-10 (host; dispositivo pendiente).**
+  `RouteValidator.evaluate(prev, cur, fix, node)` mide R3: llegada
+  (haversine fix→nodo ≤ radio, 15 m §5.2), consumo (la posición ROM
+  cambió entre snapshots) y destino (mapa + casilla del nodo). El snapshot
+  es `nativeGetCurrentMap` (009 slice 2, `{grupo, mapa, y, x}`): no se
+  añadieron offsets nuevos ni JNI nuevo. El snapshot se toma en el frame
+  en que se procesa cada fix (no cada frame: el log nativo de 009-B2
+  saturaría el log a 60 fps) y la comparación es por fix GPS
+  (LocationService, 5 s / 5 m), con el fix REAL
+  (`getRealLocation()`, nunca el simulado de Modo Sofá). La precisión del
+  fix se plomó desde `LocationService` para marcar "fix impreciso".
+  Lecturas dudosas marcadas: fix impreciso, precisión desconocida, sin
+  fix, sin snapshot ROM, avatar sin cambio de posición ROM (bloqueado o
+  parado), mapa incompatible y nodo sin destino declarado.
+  **Sin destino no se inventa terreno:** hoy todos los nodos generados
+  tienen `destMapId == NO_DEST`, así que la señal 3 queda
+  `NOT_APPLICABLE` hasta que un slice posterior (o el volcado POCO, 005)
+  declare destinos reales. La codificación `map_id = grupo * 256 + mapa`
+  es provisional y debe confirmarse con el volcado POCO antes de que el
+  slice 4 la use para avanzar `posicion`.
+  Host `RouteValidatorHostTest`: **36 comprobaciones, `EXIT=0`** (llegada,
+  consumo, destino, dudosas, cero escrituras: la ruta no cambia al
+  evaluar). Suite Java completa: 257 comprobaciones, 0 fallos. Build
+  `assembleDebug` NO verificado en esta VM (timeout de Maven
+  documentado); queda para la PC de Miguel.
+  `BUILD_TAG` sin tocar (el rebuild con hash/fecha se hace en su PC).
+- **Discrepancia de numeración (anotada, no inventada):** el plan cita
+  §7.9, §7.10 y §7.11, pero la spec aprobada §7 solo numera 8 criterios
+  (1–4 host, 5–8 dispositivo). No existen §7.9–11 en la spec. Los checks
+  de host que sí se verifican en este slice son: (a) las tres señales se
+  loguean por fix, (b) cero escrituras a estado del juego y a `posicion`,
+  (c) lecturas dudosas marcadas. Los criterios de dispositivo quedan
+  "pendiente de sesión de calle en POCO" y NO bloquean el cierre
+  (precedente 015 B5).
 
 ### Slice 4 — Avance monotónico, `resueltos[]` y re-enganche
 
 - **Objetivo:** progreso correcto sin deshacer eventos.
-- **Archivos:** modelo de ruta + persistencia (SQLite) + `GameEngine`.
+- **Archivos:** modelo de ruta + persistencia (JSON) + `GameEngine`.
 - **Tareas:**
   - `posicion` puede bajar; `resueltos[]` solo crece.
   - Re-enganche solo hacia atrás, nunca incrementa `posicion`; umbral 120 m.
   - Anti-skip: sin cambio de posición ROM, no hay avance.
 - **Criterios:** §7.5 y §7.6.
 - **Depende de:** slice 3.
+- **Estado: HECHO 2026-11-10 (host; dispositivo pendiente).**
+  `RouteProgress` (nueva, Java puro): evalúa solo el nodo en `posicion`
+  por fix; avance con llegada + consumo + lectura no bloqueada
+  (`Validation.blocked`: sin fix, fix impreciso o de precisión
+  desconocida, cadena de snapshots rota); resolución con destino `MATCH`
+  o `NOT_APPLICABLE` (hoy todos los nodos son `NO_DEST`: resolver =
+  llegar + moverse; el `MATCH` se exigirá solo cuando 005 declare
+  destinos, sin cambiar código); avance sin resolver con destino
+  `MISMATCH`; re-enganche antes de evaluar, solo hacia atrás, al
+  pendiente más alto dentro de 120 m con `map_id` compatible
+  (`RouteValidator.mapIdOf`, función única, codificación provisional
+  pendiente del volcado POCO); fin de ruta explícito (`posicion == N`,
+  sin más evaluación). Persistencia en
+  `filesDir/routes/progress_<rom_key>.json` con guardado atómico
+  (`.tmp` → `.bak` → rename): no SQLite (sin tablas por diseño) ni
+  SharedPreferences (dato por ruta, junto a su archivo). Cableado en
+  `GameEngine.setRoute` (generar/importar/cargar ROM/arranque) con
+  persistencia en cada cambio y aviso `onRouteNodeResolved`; en
+  `MainActivity` el nodo 0 resuelto escribe por fin
+  `route_nodo0_resuelto` (ancla inmutable, R1) y la línea de ruta muestra
+  `pos N/M · resueltos K`. `setValidationRoute`/`setValidationNodeIndex`
+  retirados (sin usos: la ruta nunca llegaba al motor en el slice 3).
+  Host `RouteProgressHostTest`: **47 comprobaciones, `EXIT=0`**
+  (monotonicidad, re-enganche, anti-skip, puerta de destino,
+  persistencia y rechazos); `RouteValidatorHostTest` 43 (7 nuevas del
+  flag `blocked`). Suite Java completa: **604 comprobaciones, 0 fallos**.
+  Build `assembleDebug` NO verificado en esta VM (timeout de Maven
+  documentado); queda para la PC de Miguel. `BUILD_TAG` sin tocar.
+  **Dispositivo pendiente de sesión de calle en POCO** (criterios §7.5
+  y §7.6) y del volcado POCO (005) para confirmar `map_id`.
 
 ### Slice 5 — `enter`/`talk` automáticos
 
@@ -144,6 +216,28 @@ Referencias de decisiones: §2 (D1-D3) y §12 (D-01…D-05) de la spec.
   - Anti-atasco acotado (3 × 300 ms) solo en estado `MAP`, abortando ante cambio de pantalla.
 - **Criterios:** §7.12.
 - **Depende de:** 016 (estado del emulador: MAP vs diálogo/menú/batalla).
+- **Estado: HECHO host 2026-11-16.** `route/RouteAutoAction.java` (nuevo, puro):
+  `kindFor` (ENTER/TALK → auto-A; USE/BATTLE/WAIT → Modo Sofá; WALK →
+  nada), `bearingDeg` (rumbo inicial fix → nodo), `dirBitsForBearing`
+  (mismos cuadrantes que `applyJoypadFromBearing`) y `Sequence`
+  (anti-atasco R7: 3 intentos de 300 ms, solo en MAP, aborta ante cambio
+  de pantalla; sin re-arme: una secuencia por nodo). `GameEngine` avisa
+  `onRouteNodeAction(nodo, acción, rumbo)` en el hilo principal cuando
+  el nodo evaluado llega dentro del radio y la ruta no está terminada
+  (también cuando el nodo acaba de resolverse: resolver no abre la
+  puerta). `MainActivity` desduplica (un aviso por nodo y ruta, con
+  reset por `romKey`): auto-A aprieta cardinal + A con `hudHandler`,
+  háptico de 60 ms una vez por nodo, y para en cuanto el nodo se
+  resuelve; USE/BATTLE/WAIT pasan a Modo Sofá una vez con
+  `showBlockMessage`; `onPause` suelta los botones y cancela la
+  secuencia. Host `RouteAutoActionHostTest` **58 comprobaciones**,
+  total **610, 0 fallos** (`run-java.sh` nuevo en Linux, espejo de
+  `run-java.ps1`). **Dispositivo pendiente: §7.7** (`enter` dentro del
+  radio cambia de mapa sin intervención del usuario) no se cierra con
+  este paquete: requiere sesión de calle en POCO. La puerta de destino
+  sigue inactiva (todos los nodos NO_DEST) y `map_id` sigue provisional.
+  (Discrepancia anotada: el plan citaba §7.12, que no existe en la spec:
+  §7 solo numera 8 criterios; el criterio de dispositivo real es §7.7.)
 
 ### Slice 6 — Export/import y válvula de escape
 
@@ -166,10 +260,20 @@ Referencias de decisiones: §2 (D1-D3) y §12 (D-01…D-05) de la spec.
   otro `rom_key`, formato/versión, checksum, traversal, entrada desconocida, tope
   de tamaño y guardado atómico). `BUILD_TAG 2026-11-07+spec004-slice6`; APK
   `F532C426…0E7AEA8`. **El ZIP solo se parsea: nada se ejecuta.**
-- **Estado 6b (válvula de escape / R10): pendiente.** Depende de `posicion` y
-  `resueltos[]` (slice 4): sin estado de nodo bloqueado no hay nada que saltar ni
-  que registrar. El §7.7 de la tabla corresponde a `enter` (slice 5) y no se cierra
-  con este paquete.
+- **Estado 6b (válvula de escape / R10): HECHO 2026-11-20.**
+  `RouteProgress.skip(i)` + `saltados[]` (BitSet aparte de
+  `resueltos[]`, persistido en `progress_<rom_key>.json` como campo
+  opcional `"skipped"`, esquema v1); solo se salta lo ya alcanzado
+  (índice ≤ `posicion`), con rechazos con motivo; saltar el actual
+  avanza en uno y puede terminar la ruta; el re-enganche (R6) ya no
+  vuelve a un nodo saltado. `GameEngine.skipRouteNode` + aviso
+  `onRouteNodeSkipped`; `MainActivity` pone la confirmación
+  (AlertDialog, salto no deshacer) en "Saltar nodo pendiente" del panel
+  de ajustes y la línea de ruta muestra `· saltados S`. Host
+  `RouteEscapeHostTest` **34 comprobaciones, total 644, 0 fallos**. El
+  §7.7 de la tabla corresponde a `enter` (slice 5) y no se cierra con
+  este paquete. **Dispositivo pendiente:** probar la válvula en calle
+  con un pendiente real (destino MISMATCH, exige el volcado POCO 005).
 
 ## Trazabilidad
 
@@ -178,10 +282,12 @@ Referencias de decisiones: §2 (D1-D3) y §12 (D-01…D-05) de la spec.
 | 0 | 3.2, 6 | 4, 8 | HECHO 2026-11-07 (validación con motivo, 44 checks) |
 | 1 | 3.5, 4/R2 | 3, 8 + POCO | HECHO 2026-11-07 (host 81 + POCO 278 elem) |
 | 2 | 3.1, 4/R1, 5.2 | 1, 2, 4 (host) · 8 (dispositivo) | HECHO host 2026-11-07; criterio de dispositivo pendiente |
-| 3 | 4/R3, 5.3 | 9, 10, 11 | pendiente |
-| 4 | 3.3, 4/R5-R8 | 5, 6 | pendiente |
-| 5 | 3.4, 4/R7, R9 | 12 | pendiente |
-| 6 | 4/R10, 6 | 7 | 6a export/import HECHO 2026-11-07 (host 26); 6b válvula pendiente del slice 4 |
+| 3 | 4/R3, 5.3 | 9, 10, 11 (*) | HECHO host 2026-11-10 (36 checks); dispositivo pendiente de calle |
+| 4 | 3.3, 4/R5-R8 | 5, 6 | HECHO host 2026-11-10 (47 checks); dispositivo pendiente |
+| 5 | 3.4, 4/R7, R9 | 12 (*) | HECHO host 2026-11-16 (58 checks, total 610); dispositivo pendiente (§7.7) |
+| 6 | 4/R10, 6 | 7 | 6a export/import HECHO 2026-11-07 (host 26); 6b válvula HECHO 2026-11-20 (host 34, total 644); dispositivo pendiente (calle + volcado POCO 005) |
+
+(*) Discrepancia: la spec aprobada §7 solo numera 8 criterios; no existen §7.9–11. Los checks de host del slice 3 son: tres señales logueadas por fix, cero escrituras, lecturas dudosas marcadas. Dispositivo pendiente de calle. Lo mismo aplica al §7.12 citado para el slice 5: no existe; el criterio de dispositivo real es §7.7.
 
 ## Riesgos de secuencia
 
@@ -189,5 +295,6 @@ Referencias de decisiones: §2 (D1-D3) y §12 (D-01…D-05) de la spec.
 - Los slices 3-5 quedan bloqueados hasta que 016 entregue identidad de mapa por perfil.
 - El criterio de POI real → Punto de Restauración necesita calle real: se cierra con el
   dispositivo, no con inspección.
-- Hasta que exista `resueltos[]` (slice 4), `route_nodo0_resuelto` no tiene escritor y el
-  ancla sigue siendo re-anclable.
+- `resueltos[]` existe desde el slice 4 (2026-11-10) y `route_nodo0_resuelto`
+  ya tiene escritor (`onRouteNodeResolved` en MainActivity): el ancla deja
+  de ser re-anclable en cuanto se resuelve el nodo 0.

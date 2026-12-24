@@ -12,8 +12,8 @@ namespace gpsquest96 {
 
 Cpu::Cpu()
     : a_(0), b_(0), c_(0), d_(0), e_(0), f_(0), h_(0), l_(0),
-      sp_(0), pc_(0), halted_(false), ime_(false), haltBug_(false),
-      mmu_(nullptr), ppu_(nullptr) {
+      sp_(0), pc_(0), halted_(false), ime_(false), imePending_(false),
+      haltBug_(false), mmu_(nullptr), ppu_(nullptr) {
 }
 
 Cpu::~Cpu() {
@@ -35,6 +35,7 @@ void Cpu::initialize() {
     pc_ = 0x0100; // El juego comienza en 0x0100
     halted_ = false;
     ime_ = false;
+    imePending_ = false;
     haltBug_ = false;
 
     LOGI("CPU LR35902 inicializado (%s)",
@@ -44,6 +45,14 @@ void Cpu::initialize() {
 int Cpu::step() {
     if (mmu_ == nullptr) {
         return 4; // Sin MMU: ciclos muertos sin tocar memoria ni colgar
+    }
+    // D-TIM-1: el retardo del EI se consume al empezar el step SIGUIENTE
+    // al EI (la instrucción que sigue al EI ya se ejecuta con IME activo
+    // y la IRQ se sirve al terminarla). Si el EI va seguido de HALT, el
+    // HALT es esa instrucción: al despertar, la IRQ se sirve de inmediato.
+    if (imePending_) {
+        ime_ = true;
+        imePending_ = false;
     }
     if (halted_) {
         // HALT sale con interrupciÃ³n pendiente (IME activado o no).
@@ -131,6 +140,81 @@ int Cpu::stepAndSync() {
         ppu_->step(toPpuCycles(cycles));
     }
     return cycles;
+}
+
+Cpu::CallResult Cpu::callRoutine(uint16_t bank, uint16_t address,
+                                 int maxSteps, uint16_t& outAF) {
+    outAF = 0;
+    if (mmu_ == nullptr) {
+        return CallResult::NO_MMU;
+    }
+    if (maxSteps <= 0) {
+        maxSteps = 1;
+    }
+
+    // Guardar el estado completo del juego.
+    const uint16_t savedAF = getAF();
+    const uint16_t savedBC = getBC();
+    const uint16_t savedDE = getDE();
+    const uint16_t savedHL = getHL();
+    const uint16_t savedSP = sp_;
+    const uint16_t savedPC = pc_;
+    const bool savedIme = ime_;
+    const bool savedHalted = halted_;
+    const bool savedHaltBug = haltBug_;
+    const uint16_t savedBank = mmu_->currentRomBank();
+
+    ime_ = false;
+    halted_ = false;
+    haltBug_ = false;
+
+    // Cambiar al banco de la rutina y comprobarlo. Si el MBC no llega
+    // (p. ej. banco alto en MBC1 sin escribir 0x4000), fallar sin tocar
+    // el juego: restaurar interrupciones y salir.
+    if (bank != 0) {
+        mmu_->write(0x2000, static_cast<uint8_t>(bank & 0xFF));
+        if (mmu_->currentRomBank() != bank) {
+            ime_ = savedIme;
+            halted_ = savedHalted;
+            haltBug_ = savedHaltBug;
+            return CallResult::BANK_SWITCH_FAILED;
+        }
+    }
+
+    // Direccion de retorno centinela: 0x0000 (entrada del boot). El RET
+    // final de la rutina la saca a PC y ahi se detecta el retorno sin
+    // ejecutar nada mas.
+    constexpr uint16_t kReturnSentinel = 0x0000;
+    sp_ = static_cast<uint16_t>(sp_ - 2);
+    mmu_->writeWord(sp_, kReturnSentinel);
+    pc_ = address;
+
+    CallResult result = CallResult::TIMEOUT;
+    for (int i = 0; i < maxSteps; ++i) {
+        step();
+        if (pc_ == kReturnSentinel) {
+            result = CallResult::OK;
+            break;
+        }
+    }
+    outAF = getAF();
+
+    // Restaurar TODO el estado del juego, pase lo que pase. SP vuelve a
+    // su valor guardado (descarta el centinela y lo que la rutina
+    // apilara); PC, registros, IME, HALT y banco quedan como estaban.
+    setAF(savedAF);
+    setBC(savedBC);
+    setDE(savedDE);
+    setHL(savedHL);
+    sp_ = savedSP;
+    pc_ = savedPC;
+    ime_ = savedIme;
+    halted_ = savedHalted;
+    haltBug_ = savedHaltBug;
+    if (bank != 0) {
+        mmu_->write(0x2000, static_cast<uint8_t>(savedBank & 0xFF));
+    }
+    return result;
 }
 
 int Cpu::toPpuCycles(int cycles) const {
@@ -412,7 +496,7 @@ void Cpu::executeOpcode(uint8_t opcode) {
         case 0xD6: sub_a(fetchByte()); break; // SUB n8
         case 0xD7: push_r16(pc_); pc_ = 0x10; break; // RST 10H
         case 0xD8: if (getFlagC()) ret(); break; // RET C
-        case 0xD9: ret(); ime_ = true; break; // RETI
+        case 0xD9: ret(); ime_ = true; imePending_ = false; break; // RETI (IME inmediato, sin retardo)
         case 0xDA: { uint16_t addr = fetchWord(); if (getFlagC()) pc_ = addr; break; } // JP C, a16
         case 0xDC: { uint16_t addr = fetchWord(); if (getFlagC()) { push_r16(pc_); pc_ = addr; } break; } // CALL C, a16
         case 0xDE: sbc_a(fetchByte()); break; // SBC n8
@@ -435,14 +519,14 @@ void Cpu::executeOpcode(uint8_t opcode) {
 
         case 0xF1: { uint16_t val; pop_r16(val); setAF(val); break; } // POP AF
         case 0xF2: a_ = readByte(0xFF00 | c_); break; // LD A, (FF00+C)
-        case 0xF3: ime_ = false; break; // DI
+        case 0xF3: ime_ = false; imePending_ = false; break; // DI (cancela un EI pendiente)
         case 0xF5: push_r16(getAF()); break; // PUSH AF
         case 0xF6: or_a(fetchByte()); break; // OR n8
         case 0xF7: push_r16(pc_); pc_ = 0x30; break; // RST 30H
         case 0xF8: { int8_t off = static_cast<int8_t>(fetchByte()); setHL(sp_ + off); setFlagZ(false); setFlagN(false); break; } // LD HL, SP+e8
         case 0xF9: sp_ = getHL(); break; // LD SP, HL
         case 0xFA: a_ = readByte(fetchWord()); break; // LD A, (a16)
-        case 0xFB: ime_ = true; break; // EI
+        case 0xFB: imePending_ = true; break; // EI (D-TIM-1: IME tras la siguiente instrucción)
         case 0xFE: cp_a(fetchByte()); break; // CP n8
         case 0xFF: push_r16(pc_); pc_ = 0x38; break; // RST 38H
 

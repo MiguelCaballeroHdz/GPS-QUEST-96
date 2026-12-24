@@ -18,7 +18,7 @@ void (*g_diagWriteHook)(uint16_t, uint8_t) = nullptr;
 
 Mmu::Mmu()
     : interruptEnable_(0), interruptFlags_(0), romLoader_(nullptr),
-      divCounter_(0), timaCounter_(0) {
+      sysCounter_(0) {
     memset(vram_, 0, sizeof(vram_));
     memset(ram_, 0, sizeof(ram_));
     memset(ioRegisters_, 0, sizeof(ioRegisters_));
@@ -41,8 +41,7 @@ void Mmu::initialize() {
     memset(objPaletteRam_, 0, sizeof(objPaletteRam_));
     interruptEnable_ = 0;
     interruptFlags_ = 0;
-    divCounter_ = 0;
-    timaCounter_ = 0;
+    sysCounter_ = 0;
 
     // CGB arranca en DMG hasta que nativeOpenRom lea la cabecera 0x143.
     cgbMode_ = false;
@@ -237,9 +236,13 @@ void Mmu::write(uint16_t address, uint8_t value) {
         // OAM
         oam_[address - 0xFE00] = value;
     } else if (address == 0xFF04) {
-        // DIV: escribir resetea el registro y su contador interno
-        divCounter_ = 0;
-        writeIo(0x04, 0);
+        // DIV: escribir resetea el contador libre de 16 bits (D-TIM-3).
+        // Si la señal del timer estaba a 1, el reseteo es un flanco de
+        // bajada y TIMA incrementa, como en el hardware.
+        const bool prev = timerSignal();
+        sysCounter_ = 0;
+        ioRegisters_[0x04] = 0;
+        if (prev) incrementTima(); // tras el reset la señal vale 0
     } else if (address == 0xFF0F) {
         // IF coherente con la CPU
         interruptFlags_ = value;
@@ -429,6 +432,14 @@ void Mmu::writeIo(uint16_t address, uint8_t value) {
         default:
             break;
     }
+    // 0xFF07 (TAC): cambiar el enable o la frecuencia puede hacer caer
+    // la señal del timer (D-TIM-3): flanco de bajada -> TIMA +1.
+    if (address == 0x07) {
+        const bool prev = timerSignal();
+        ioRegisters_[0x07] = value;
+        if (prev && !timerSignal()) incrementTima();
+        return;
+    }
     // 0xFF02 (SC): arrancar transferencia serie. Sin cable, el reloj interno
     // completa el byte solo (SB = 0xFF) y levanta la IRQ de serie, igual que
     // una hardware de 8 bits sin socio: la ROM deja de esperar y sigue.
@@ -456,6 +467,24 @@ void Mmu::dmaOam(uint8_t sourceHigh) {
     }
 }
 
+bool Mmu::timerSignal() const {
+    const uint8_t tac = ioRegisters_[0x07];
+    if ((tac & 0x04) == 0) return false;
+    // Bit de DIV según TAC (Pan Docs): 00->9 (4096 Hz), 01->3
+    // (262144 Hz), 10->5 (65536 Hz), 11->7 (16384 Hz).
+    static const int kTimerBits[4] = {9, 3, 5, 7};
+    return ((sysCounter_ >> kTimerBits[tac & 0x03]) & 1) != 0;
+}
+
+void Mmu::incrementTima() {
+    uint8_t tima = static_cast<uint8_t>(ioRegisters_[0x05] + 1);
+    if (tima == 0) { // Overflow: recarga con TMA + IRQ de timer
+        tima = ioRegisters_[0x06];
+        requestInterrupt(2);
+    }
+    ioRegisters_[0x05] = tima;
+}
+
 void Mmu::updateTimers(int cycles) {
     apu_.step(cycles);
 
@@ -471,35 +500,17 @@ void Mmu::updateTimers(int cycles) {
         }
     }
 
-    // DIV: 16384 Hz = +1 cada 256 ciclos de reloj
-    divCounter_ += cycles;
-    while (divCounter_ >= 256) {
-        divCounter_ -= 256;
-        ioRegisters_[0x04]++;
+    // D-TIM-3: TIMA incrementa en el flanco de bajada de la señal del
+    // timer (bit de DIV según TAC AND enable), no por umbral. El contador
+    // libre de 16 bits avanza ciclo a ciclo: con pasos de <=24 ciclos el
+    // coste es despreciable y los flancos múltiples (bit 3, periodo 16)
+    // se cuentan todos. DIV es el byte alto del contador.
+    for (int i = 0; i < cycles; ++i) {
+        const bool prev = timerSignal();
+        ++sysCounter_;
+        if (prev && !timerSignal()) incrementTima();
     }
-
-    // TIMA según TAC (0xFF07): bit 2 enable, bits 1-0 frecuencia
-    uint8_t tac = ioRegisters_[0x07];
-    if ((tac & 0x04) == 0) return;
-
-    int threshold = 1024;
-    switch (tac & 0x03) {
-        case 0: threshold = 1024; break; // 4096 Hz
-        case 1: threshold = 16; break;   // 262144 Hz
-        case 2: threshold = 64; break;   // 65536 Hz
-        case 3: threshold = 256; break;  // 16384 Hz
-    }
-
-    timaCounter_ += cycles;
-    while (timaCounter_ >= threshold) {
-        timaCounter_ -= threshold;
-        uint8_t tima = ioRegisters_[0x05] + 1;
-        if (tima == 0) { // Overflow: recarga con TMA + IRQ de timer
-            tima = ioRegisters_[0x06];
-            requestInterrupt(2);
-        }
-        ioRegisters_[0x05] = tima;
-    }
+    ioRegisters_[0x04] = static_cast<uint8_t>(sysCounter_ >> 8);
 }
 
 } // namespace gpsquest96

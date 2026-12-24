@@ -46,7 +46,7 @@ import com.gpsquest96.emulator.EmulatorBridge;
 import com.gpsquest96.emulator.GameEngine;
 import com.gpsquest96.emulator.PuebloProfile;
 import com.gpsquest96.emulator.core.EmulationPipeline;
-import com.gpsquest96.render.GBMapRenderer;
+import com.gpsquest96.render.IllustratedMapRenderer;
 import com.gpsquest96.bluetooth.BluetoothService;
 import com.gpsquest96.gps.GeofenceManager;
 import com.gpsquest96.gps.LocationService;
@@ -54,10 +54,15 @@ import com.gpsquest96.gps.OsmAccumulator;
 import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.Pathfinder;
+import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.Route;
+import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteBundle;
 import com.gpsquest96.route.RouteGenerator;
 import com.gpsquest96.route.RouteNode;
+import com.gpsquest96.route.RouteProgress;
+import com.gpsquest96.route.RouteProgressTracker;
 import com.gpsquest96.utils.LocaleHelper;
 
 import java.nio.ByteBuffer;
@@ -99,6 +104,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     private TextView tvSystemTitle;
     private TextView tvPlayerName;
     private TextView tvOptSaves;
+    /** Atribución OSM (spec 018 D4): siempre visible, por los datos. */
+    private TextView tvOsmAttr;
 
     private GameEngine gameEngine;
     private Handler hudHandler;
@@ -128,35 +135,40 @@ public class MainActivity extends Activity implements SensorEventListener {
             new java.util.ArrayList<OsmDataFetcher.OsmElement>();
     private volatile String lastRouteStatus = "Ruta: sin ancla";
     private volatile int routeNodeCount = 0;
-    private final com.gpsquest96.render.SpriteExtractor spriteExtractor =
-            new com.gpsquest96.render.SpriteExtractor();
-    // Buffers reutilizados por el worker (sin basura por frame).
+    /** Ruta activa en memoria (solo lectura en el slice 3). */
+    private volatile Route currentRoute;
+    private final RouteProgressTracker routeProgressTracker = new RouteProgressTracker();
+    private String lastRouteProgressLog = "";
+    private long lastRouteProgressMs = 0;
+    /** Centro del último OSM recibido; sirve para no publicar rutas con datos de otra ciudad. */
+    private volatile double lastOsmDataLat = 999.0;
+    private volatile double lastOsmDataLon = 999.0;
+    // Buffers reutilizados por el worker (sin basura por frame). Solo vramBuf:
+    // el atlas de tiles VRAM (TileAtlas). Los buffers del sprite ROM y el
+    // extractor se retiraron en la spec 017 slice 1: el mapa ya no dibuja
+    // el sprite extraido de la ROM.
     private final byte[] vramBuf = new byte[8192];
-    private final byte[] vram1Buf = new byte[8192];
-    private final byte[] objPalBuf = new byte[64];
-    private final byte[] oamBuf = new byte[com.gpsquest96.render.SpriteExtractor.OAM_SIZE];
     private long lastAtlasErrorLogMs = 0;
 
     /**
      * Foto de tiles VRAM en el worker throttled (6 KB por JNI, sin hilos
-     * nuevos): prueba viva de extracciÃ³n ROM (B1). Corre con y sin red,
+     * nuevos): el atlas de tiles del mapa (B3b). Corre con y sin red,
      * porque la VRAM no depende de Overpass.
      * <p>
-     * synchronized: la llaman el hilo de emulaciÃ³n y el worker de OSM; ambos
-     * comparten vramBuf/oamBuf y el estado interno de SpriteExtractor.
+     * synchronized: la llaman el hilo de emulacion y el worker de OSM; ambos
+     * comparten vramBuf. El sprite del mapa ya no sale de la ROM (spec 017
+     * slice 1: avatar propio de Miguel); el extractor queda sin uso.
      */
     private synchronized void refreshAtlasSnapshot() {
         try {
             if (gameEngine != null && gameEngine.getEmulationPipeline() != null) {
                 com.gpsquest96.emulator.core.EmulationPipeline.Mmu mmu =
                         gameEngine.getEmulationPipeline().getMmu();
-                // UN cruce JNI por banco (antes: 6.144 + 8.192 byte a byte).
-                // Banco explicito: read() depende de VBK (lo cambia el juego),
-                // y el OBJ del jugador vive en el banco 1 (atributo OAM 0x08).
+                // Un cruce JNI (antes: 6.144 + 8.192 byte a byte). Solo el
+                // banco 0: el atlas de tiles vive ahi. El banco 1 era del
+                // sprite ROM, retirado en la spec 017 slice 1.
                 mmu.readVramBlock(0, 0x8000, vramBuf, vramBuf.length);
-                mmu.readVramBlock(1, 0x8000, vram1Buf, vram1Buf.length);
                 byte[] vram = vramBuf;
-                byte[] vram1 = vram1Buf;
                 com.gpsquest96.render.TileAtlas snapshot =
                         com.gpsquest96.render.TileAtlas.fromVram(
                                 vram, mmu.read(com.gpsquest96.render.TileAtlas.BGP_ADDR) & 0xFF);
@@ -178,37 +190,16 @@ public class MainActivity extends Activity implements SensorEventListener {
                 if (gameRenderer != null && lastAtlasTiles > 0) {
                     gameRenderer.setAtlasPixels(snapshot.getAtlasPixels());
                 }
-                // Identificar sprite OW desde estado ROM en vivo (B4, spec 003).
-                // 1) diff de VRAM con movimiento; 2) respaldo OAM centrada (Gen 1).
-                java.util.List<Integer> candidates = spriteExtractor.findChangedTiles(vram);
-                if (!candidates.isEmpty()) {
-                    android.util.Log.i("SpriteExtractor", "tiles cambiados (jugador moviéndose): "
-                            + candidates.size() + " → "
-                            + candidates.subList(0, Math.min(8, candidates.size())));
-                }
-                mmu.readOamSnapshot(oamBuf);
-                byte[] oam = oamBuf;
-                int obp0 = mmu.read(com.gpsquest96.render.SpriteExtractor.OBP0_ADDR) & 0xFF;
-                mmu.readObjPaletteBlock(objPalBuf);
-                int[] spriteTiles = spriteExtractor.identifySprite(vram, vram1, oam, candidates);
-                if (spriteTiles != null && gameRenderer != null) {
-                    int[] spritePixels = spriteExtractor.composeSprite(
-                            vram, vram1, spriteTiles[0], spriteExtractor.getSpriteBank(),
-                            objPalBuf, spriteExtractor.getSpritePalette(), obp0);
-                    if (spritePixels != null) {
-                        // worker â†’ hilo GL (volatile), igual que el atlas.
-                        gameRenderer.setSpritePixels(spritePixels);
-                    }
-                } else if (gameRenderer != null) {
-                    // Sin evidencia confirmada: no dejar pegado el Ãºltimo sprite.
-                    gameRenderer.clearSpritePixels();
-                }
+                // Spec 017 slice 1: el sprite del mapa es el avatar propio
+                // de Miguel (AvatarSprites); ya no se identifica ni se
+                // compone nada desde la ROM. El GameRenderer elige el cuadro
+                // en el hilo GL segun rumbo y movimiento (updateAvatarSprite).
             }
         } catch (Throwable t) {
             long now = android.os.SystemClock.elapsedRealtime();
             if (now - lastAtlasErrorLogMs > 5000) {
                 lastAtlasErrorLogMs = now;
-                android.util.Log.w("SpriteExtractor", "Snapshot VRAM/OAM falló", t);
+                android.util.Log.w("AtlasSnapshot", "Snapshot VRAM falló", t);
             }
         }
     }
@@ -242,6 +233,36 @@ public class MainActivity extends Activity implements SensorEventListener {
     private android.os.HandlerThread emuThread;
     private Handler emuHandler;
     private FramePumperTask framePumper;
+
+    // D-VID-2 (020 slice 3): vsync de la pantalla. Cada callback pide un
+    // render (WHEN_DIRTY) y se re-registra; en onPause se retira para no
+    // seguir pidiendo frames con la actividad parada.
+    private final android.view.Choreographer.FrameCallback vsyncCallback =
+            new android.view.Choreographer.FrameCallback() {
+                @Override
+                public void doFrame(long frameTimeNanos) {
+                    if (glSurfaceView != null) glSurfaceView.requestRender();
+                    android.view.Choreographer.getInstance()
+                            .postFrameCallback(this);
+                }
+            };
+
+    // D-VID-2 (020 slice 3): el snapshot del atlas de tiles (VRAM -> mapa)
+    // ya NO corre dentro del tick de emulación: tenía un cruce JNI + build
+    // de atlas cada 16 ms en el hilo que bombea frames GB. Ahora va en su
+    // propio hilo, cada 500 ms: los tiles solo cambian al cambiar de zona.
+    private static final long ATLAS_INTERVAL_MS = 500;
+    private android.os.HandlerThread atlasThread;
+    private Handler atlasHandler;
+    private final Runnable atlasTask = new Runnable() {
+        @Override
+        public void run() {
+            refreshAtlasSnapshot();
+            if (atlasHandler != null) {
+                atlasHandler.postDelayed(this, ATLAS_INTERVAL_MS);
+            }
+        }
+    };
 
     /** Bombeo con acumulador de tiempoâ†’frames GB (spec 012, RF-01/RF-04). */
     private final class FramePumperTask implements Runnable {
@@ -278,14 +299,14 @@ public class MainActivity extends Activity implements SensorEventListener {
                     dbgDtNs += dt;
                     if (dbgTicks % 512 == 0) {
                         Log.d("GameEngine", String.format(
-                                "PUMP012 ticks=%d frames=%d dt_medio_ms=%.1f fps=%.1f",
+                                "PUMP012 ticks=%d frames=%d dt_medio_ms=%.1f fps=%.1f %s",
                                 dbgTicks, dbgFrames, dbgDtNs / 1.0e6 / dbgTicks,
-                                dbgFrames * 1000.0 / (dbgDtNs / 1.0e6)));
+                                dbgFrames * 1000.0 / (dbgDtNs / 1.0e6),
+                                gameEngine.getAudioStatsLine()));
                         dbgFrames = 0;
                         dbgDtNs = 0;
                     }
                 }
-                refreshAtlasSnapshot();
             } catch (Throwable t) {
                 Log.e("GameEngine", "Tick de emulación blindado", t);
             } finally {
@@ -310,10 +331,30 @@ public class MainActivity extends Activity implements SensorEventListener {
         // reloj (lastNs=0) â€” reanudar tras pausa no arrastra deuda (RF-04).
         framePumper = new FramePumperTask();
         emuHandler.post(framePumper);
+        // D-VID-2 (020 slice 3): el atlas va en su propio hilo (ver
+        // atlasTask); stopFramePump() lo para junto con la bomba.
+        atlasThread = new android.os.HandlerThread("AtlasWorker");
+        atlasThread.start();
+        atlasHandler = new Handler(atlasThread.getLooper());
+        atlasHandler.post(atlasTask);
     }
 
     private void stopFramePump() {
         framePumper = null;
+        if (atlasHandler != null) {
+            try {
+                atlasHandler.removeCallbacksAndMessages(null);
+            } catch (Exception ignored) {
+            }
+            atlasHandler = null;
+        }
+        if (atlasThread != null) {
+            try {
+                atlasThread.quitSafely();
+            } catch (Exception ignored) {
+            }
+            atlasThread = null;
+        }
         if (emuHandler != null) {
             try {
                 emuHandler.removeCallbacksAndMessages(null);
@@ -610,6 +651,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }
                 lastOsmStatus = "Red: OK " + merged.size()
                         + " elem · tiles:" + lastAtlasTiles;
+                lastOsmDataLat = centerLat;
+                lastOsmDataLon = centerLon;
                 if (gameRenderer != null) gameRenderer.feedOsmData(merged, centerLat, centerLon);
                 syncWaterGeofences(elements);
                 regenerateRouteIfAnchored();
@@ -625,7 +668,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             }
         });
 
-        // Permisos primero, servicios despuÃ©s (o directo en KitKat)
+        // Permisos primero, servicios después (o directo en KitKat)
         // Onboarding de primer arranque; si ya existe registro, flujo normal.
         if (shouldSkipOnboarding()) {
             ensurePermissionsAndStart();
@@ -693,6 +736,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         settingsOverlay = findViewById(R.id.settings_overlay);
         btnGearOverlay = findViewById(R.id.btn_gear_overlay);
         tvOptSaves = findViewById(R.id.tv_opt_saves);
+        tvOsmAttr = findViewById(R.id.tv_osm_attr);
         bindPadButtons();
 
         // Init sÃ­ncrona en onCreate (revertido el post perezoso): el contexto
@@ -710,9 +754,17 @@ public class MainActivity extends Activity implements SensorEventListener {
             glSurfaceView.setPreserveEGLContextOnPause(true);
         }
         gameRenderer = new GameRenderer(gameEngine.getEmulationPipeline());
-        gameRenderer.setSpriteExtractor(spriteExtractor);
+        gameRenderer.setAvatarGender(com.gpsquest96.avatar.AvatarData.genderOf(
+                new com.gpsquest96.emulator.SaveManager(this).getPlayerGender()));
+        // Atribución OSM (spec 018 D4): siempre visible, por los datos
+        // (ya no depende de las tiles: el mapa ilustrado es OSM igual).
+        if (tvOsmAttr != null) tvOsmAttr.setVisibility(View.VISIBLE);
         glSurfaceView.setRenderer(gameRenderer);
-        glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        // D-VID-2 (020 slice 3): el GL ya no corre en bucle libre con
+        // throttle manual (~60 Hz) desincronizado de la pantalla: va en
+        // RENDERMODE_WHEN_DIRTY y cada vsync (Choreographer) pide un frame.
+        // Dos relojes distintos daban tearing y frames repetidos/saltados.
+        glSurfaceView.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         refreshRomTitle();
         setupZoomButtons();
     }
@@ -1183,8 +1235,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                             else poi++;
                         }
                         routeNodeCount = route.nodes.size();
+                        currentRoute = route;
                         lastRouteStatus = "Ruta: " + route.nodes.size()
                                 + " nodos (" + poi + " POI)";
+                        if (gameEngine != null) gameEngine.setRoute(route);
                         if (gameRenderer != null) gameRenderer.feedRouteNodes(route.nodes);
                         Log.i("GameEngine", "RUTA IMPORTADA " + route.nodes.size()
                                 + " nodos (" + poi + " POI, " + synthetic
@@ -1293,7 +1347,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Log solo con ruta y tamaÃ±o: el tÃ­tulo ya viene sanitizado del bridge.
         Log.i("GameEngine", "ROM abierta OK: " + dest.getAbsolutePath()
                 + " (" + dest.length() + " bytes)");
-        // Superficie en modo continuo: no-op inocuo que confirma el pipeline.
+        // Spec 004, slice 4: si hay ruta guardada para esta ROM, se restaura
+        // con su progreso en el motor.
+        if (ok) restoreRouteIntoEngine();
+        // D-VID-2 (020 slice 3): con WHEN_DIRTY esto ya no es un no-op: pide
+        // el frame con la ROM recién cargada.
         glSurfaceView.requestRender();
         Toast.makeText(this,
                 getString(ok ? R.string.msg_rom_loaded : R.string.msg_rom_error),
@@ -1342,6 +1400,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             gameEngine.getControlModeManager().setMode(ControlModeManager.ControlMode.SOFA);
             handleModeSwitch(ControlModeManager.ControlMode.SOFA);
         }
+        // Spec 004, slice 4: al arrancar con ROM guardada, la ruta y su
+        // progreso vuelven al motor (sin ruta guardada no hace nada).
+        restoreRouteIntoEngine();
     }
 
     // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
@@ -1811,6 +1872,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final String P_ANCHOR_ACC = "route_anchor_accuracy";
     private static final String P_ANCHOR_TIME = "route_anchor_time";
     private static final String P_ROM_KEY = "route_rom_key";
+    /** Nodo pendiente (solo lectura en el slice 3; el slice 4 lo escribe). */
+    private static final String P_ROUTE_POSICION = "route_posicion";
+    /** Cadencia de muestreo de las tres señales (ms). */
+    private static final long ROUTE_SAMPLE_INTERVAL_MS = 500L;
 
     private boolean anchorConfirmed() {
         try {
@@ -1942,6 +2007,21 @@ public class MainActivity extends Activity implements SensorEventListener {
             lastRouteStatus = "Ruta: sin datos OSM";
             return;
         }
+        // No publicar una ruta con datos de otra zona: tras confirmar el ancla,
+        // el corredor tarda unos segundos y el acumulador aún puede ser el del
+        // arranque (p. ej. HOME a 4 km). Sin esta guarda se escribía una ruta
+        // de 180 nodos sintéticos y 0 POI.
+        if (lastOsmDataLat < 900.0) {
+            double d = RouteGenerator.haversineM(anchorLat(), anchorLon(),
+                    lastOsmDataLat, lastOsmDataLon);
+            if (d > STALE_OSM_M) {
+                lastRouteStatus = "Ruta: esperando corredor";
+                Log.i("GameEngine", String.format(Locale.ROOT,
+                        "RUTA pendiente: OSM a %.0f m del ancla (umbral %.0f m)",
+                        d, STALE_OSM_M));
+                return;
+            }
+        }
         try {
             Route route = RouteGenerator.generate(
                     onboardPrefs().getString(P_ROM_KEY, "rom-v0"),
@@ -1955,8 +2035,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 else poi++;
             }
             routeNodeCount = route.nodes.size();
+            currentRoute = route;
             lastRouteStatus = "Ruta: " + route.nodes.size() + " nodos (" + poi + " POI)";
             writeRouteFile(route);
+            if (gameEngine != null) gameEngine.setRoute(route);
             if (gameRenderer != null) gameRenderer.feedRouteNodes(route.nodes);
             Log.i("GameEngine", "RUTA OK " + route.nodes.size() + " nodos ("
                     + poi + " POI, " + synthetic + " sintéticos) · "
@@ -1976,6 +2058,27 @@ public class MainActivity extends Activity implements SensorEventListener {
             Log.i("GameEngine", "Ruta escrita: " + f.getName() + " (" + f.length() + " B)");
         } catch (Throwable t) {
             Log.w("GameEngine", "No se pudo escribir la ruta", t);
+        }
+    }
+
+    /**
+     * Spec 004, slice 4: restaura la ruta guardada y su progreso en el
+     * motor (al arrancar con ROM guardada o tras cargar una ROM). Sin
+     * archivo de ruta no hace nada; el progreso lo carga el motor desde
+     * {@code progress_<rom_key>.json} (o empieza en 0 si no existe).
+     */
+    private void restoreRouteIntoEngine() {
+        if (gameEngine == null) return;
+        try {
+            Route route = readCurrentRoute();
+            if (route == null) return;
+            gameEngine.setRoute(route);
+            routeNodeCount = route.nodes.size();
+            lastRouteStatus = "Ruta: " + route.nodes.size() + " nodos";
+            if (gameRenderer != null) gameRenderer.feedRouteNodes(route.nodes);
+            Log.i("GameEngine", "Ruta restaurada: " + route.nodes.size() + " nodos");
+        } catch (Throwable t) {
+            Log.w("GameEngine", "No se pudo restaurar la ruta", t);
         }
     }
 
@@ -2183,6 +2286,12 @@ public class MainActivity extends Activity implements SensorEventListener {
             @Override
             public void onClick(View v) {
                 openRouteImportPicker();
+            }
+        });
+        findViewById(R.id.tv_opt_skip_route_node).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askSkipPendingRouteNode();
             }
         });
         // DiagnÃ³stico B4: long-press en "Vista" vuelca frame+OAM+VRAM crudos
@@ -2474,14 +2583,22 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (fix == null) return;
         gameEngine.getControlModeManager().updateSimulatedPosition(
                 fix.getLatitude(), fix.getLongitude());
-        requestMapTiles(fix.getLatitude(), fix.getLongitude());
+        requestMapData(fix.getLatitude(), fix.getLongitude());
         if (gameRenderer != null && fix.hasSpeed() && fix.getSpeed() > 0.5f) {
             float bearing = fix.hasBearing() ? fix.getBearing() : 180f;
             gameRenderer.noteMovement(bearing);
-            // VISION.md: caminar tÃº mueve al personaje del juego (hÃ­brido).
+            // VISION.md: caminar tú mueve al personaje del juego (híbrido).
             // El bearing GPS se traduce a la cruceta de la ROM.
-            applyJoypadFromBearing(bearing);
-        } else {
+            // Spec 019, slice 1 (transición): con camino activo, el rumbo
+            // NO pisa la cruceta: la llevan los pasos (onPathDirection).
+            // Sin camino, el conductor por rumbo sigue como antes, para
+            // no dejar el GPS sin conductor hasta que la 005 pinne la
+            // rejilla de colisión. Cuando la rejilla exista, este
+            // fallback se retira y el camino será el único conductor GPS.
+            if (gameEngine == null || !gameEngine.hasActivePath()) {
+                applyJoypadFromBearing(bearing);
+            }
+        } else if (gameEngine == null || !gameEngine.hasActivePath()) {
             releaseJoypad();
         }
     }
@@ -2500,7 +2617,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         setDirBits(bits);
     }
 
-    private void requestMapTiles(double lat, double lon) {
+    /**
+     * Centro del mapa + datos OSM (spec 018: sin tiles; la base es el
+     * pintor ilustrado sobre los datos de vector del corredor).
+     */
+    private void requestMapData(double lat, double lon) {
         if (gameRenderer != null) gameRenderer.setMapCenter(lat, lon);
         requestOsmData(lat, lon);
     }
@@ -2532,6 +2653,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final double HOME_LON = -96.9242;
     private static final double OSM_CORRIDOR_RADIUS_M = 150.0;
     private static final double OSM_CORRIDOR_SPAN_M = 120.0;
+    /** Distancia máxima entre ancla y último OSM para publicar ruta (slice 3). */
+    private static final double STALE_OSM_M = 500.0;
 
     /**
      * Siembra inicial: con fix usa GPS real; sin fix usa el ancla si existe y,
@@ -2549,7 +2672,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             lat = anchorLat();
             lon = anchorLon();
         }
-        requestMapTiles(lat, lon);
+        requestMapData(lat, lon);
         if (fix == null) {
             // Sin GPS (interiores): SofÃ¡ visible y jugable desde el arranque.
             gameEngine.getControlModeManager().setMode(ControlModeManager.ControlMode.SOFA);
@@ -2570,6 +2693,18 @@ public class MainActivity extends Activity implements SensorEventListener {
     // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
     private int joyDir = 0xF0;
     private int joyAction = 0x0F;
+
+    // Spec 004, slice 5: auto-A (R7, R9). Secuencia anti-atasco en curso
+    // (null si no hay): 3 intentos de 300 ms solo en MAP, aborta ante
+    // cambio de pantalla o al resolverse el nodo. Una secuencia y un aviso
+    // por nodo y ruta (routeActionNodes): rearmar sin límite convertiría
+    // el anti-atasco acotado en un pulsador infinito. El rumbo del
+    // intento es del fix real al nodo (cardinal del vector de ruta).
+    private RouteAutoAction.Sequence routeAutoAction;
+    private float routeAutoActionBearing;
+    private final java.util.Set<Integer> routeActionNodes =
+            new java.util.HashSet<Integer>();
+    private String routeActionRomKey;
 
     private void updateJoypad() {
         android.util.Log.d("GPSQuest96", "updateJoypad joyDir=" + joyDir + " joyAction=" + joyAction);
@@ -2648,6 +2783,118 @@ public class MainActivity extends Activity implements SensorEventListener {
         setDirBits(0xF0);
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // Spec 004, slice 5: enter/talk automáticos (R7, R9)
+    // ═══════════════════════════════════════════════════════════════
+
+    /**
+     * Aviso háptico una vez por nodo (R7). Sin permiso en runtime:
+     * VIBRATE es normal y ya está en el manifiesto.
+     */
+    private void vibrateRouteActionOnce() {
+        try {
+            android.os.Vibrator vib = (android.os.Vibrator)
+                    getSystemService(android.content.Context.VIBRATOR_SERVICE);
+            if (vib == null || !vib.hasVibrator()) return;
+            vib.vibrate(android.os.VibrationEffect.createOneShot(
+                    RouteAutoAction.HAPTIC_MS,
+                    android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Suelta lo que apretó la secuencia y la cancela (pausa / ruta nueva). */
+    private void releaseRouteAutoAction() {
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(routeAutoActionTick);
+            hudHandler.removeCallbacks(routeAutoActionRelease);
+        }
+        if (routeAutoAction != null) {
+            routeAutoAction.abort();
+            routeAutoAction = null;
+        }
+        setActionBits(joyAction | RouteAutoAction.BTN_A);
+        setDirBits(0xF0);
+    }
+
+    /** Suelta los botones del intento en curso (A + cruceta). */
+    private final Runnable routeAutoActionRelease = new Runnable() {
+        @Override
+        public void run() {
+            setActionBits(joyAction | RouteAutoAction.BTN_A);
+            setDirBits(0xF0);
+        }
+    };
+
+    // ═══════════════════════════════════════════════════════════════
+    // Spec 019, slice 1: el camino conduce el D-Pad en GPS_REAL (M3).
+    // Un paso real = una dirección = una casilla: la dirección se pulsa
+    // y se suelta sola a los PATH_PRESS_MS (un paso del juego son ~16
+    // frames ≈ 270 ms). Si llega otro paso antes, se cancela la suelta
+    // y se pulsa la dirección nueva. El joystick manual y updateJoypad()
+    // no se tocan: el camino es un productor más, no otro escritor.
+    // ═══════════════════════════════════════════════════════════════
+    /** Pulso de cruceta por paso del camino (ms). */
+    private static final long PATH_PRESS_MS = 350L;
+
+    /** Suelta la dirección del camino (solo cruceta, no los botones). */
+    private final Runnable pathDirectionRelease = new Runnable() {
+        @Override
+        public void run() {
+            setDirBits(0xF0);
+        }
+    };
+
+    /** Pulsa una dirección del camino y programa su suelta. */
+    private void pressPathDirection(Pathfinder.Direction direction) {
+        if (hudHandler == null) return;
+        hudHandler.removeCallbacks(pathDirectionRelease);
+        setDirBits(direction.dirBits());
+        hudHandler.postDelayed(pathDirectionRelease, PATH_PRESS_MS);
+    }
+
+    /** Un tick de la secuencia anti-atasco. */
+    private final Runnable routeAutoActionTick = new Runnable() {
+        @Override
+        public void run() {
+            runRouteAutoActionTick();
+        }
+    };
+
+    private void runRouteAutoActionTick() {
+        RouteAutoAction.Sequence seq = routeAutoAction;
+        if (seq == null || gameEngine == null || hudHandler == null) return;
+        RouteProgress progress = gameEngine.getRouteProgress();
+        if (progress != null && progress.isResolved(seq.nodeIndex)) {
+            // El nodo se resolvió: el auto-A ya cumplió, parar.
+            seq.abort();
+            routeAutoAction = null;
+            return;
+        }
+        boolean inMap = gameEngine.getCurrentEmulatorState()
+                == GameEngine.EmulatorState.MAP;
+        RouteAutoAction.Step step = seq.step(System.currentTimeMillis(), inMap);
+        switch (step) {
+            case PRESS:
+                setDirBits(RouteAutoAction.dirBitsForBearing(routeAutoActionBearing));
+                setActionBits(joyAction & ~RouteAutoAction.BTN_A);
+                hudHandler.postDelayed(routeAutoActionRelease,
+                        RouteAutoAction.ATTEMPT_INTERVAL_MS);
+                hudHandler.postDelayed(routeAutoActionTick,
+                        RouteAutoAction.ATTEMPT_INTERVAL_MS);
+                break;
+            case WAIT:
+                hudHandler.postDelayed(routeAutoActionTick,
+                        seq.millisUntilNextAttempt(System.currentTimeMillis()));
+                break;
+            case ABORTED:
+            case DONE:
+            default:
+                routeAutoAction = null;
+                break;
+        }
+    }
+
     private void setupJoystick() {
         joystickView.setJoystickListener(new JoystickView.JoystickListener() {
             @Override
@@ -2670,7 +2917,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                             / (111320.0 * Math.cos(Math.toRadians(coords[0])));
                     gameEngine.getControlModeManager().updateSimulatedPosition(newLat, newLon);
                     // RULES Â§3: el joystick mueve el mapa pero jamÃ¡s toca pasos.
-                    requestMapTiles(newLat, newLon);
+                    requestMapData(newLat, newLon);
                     if (gameRenderer != null) {
                         gameRenderer.noteMovement((float) ((Math.toDegrees(
                                 Math.atan2(x, -y)) + 360.0) % 360.0));
@@ -2712,7 +2959,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             sofaLoc.setLatitude(lat);
             sofaLoc.setLongitude(lon);
             gameEngine.getControlModeManager().updateSimulatedPosition(sofaLoc.getLatitude(), sofaLoc.getLongitude());
-            requestMapTiles(sofaLoc.getLatitude(), sofaLoc.getLongitude());
+            requestMapData(sofaLoc.getLatitude(), sofaLoc.getLongitude());
         } else if (newMode == ControlModeManager.ControlMode.GPS_REAL) {
             syncAvatarToRealGps();
         }
@@ -2814,6 +3061,44 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
+        // Spec 004 slice 3: doble validacion en modo lectura (no escribe progreso).
+        sampleRouteProgress();
+    }
+
+    /**
+     * Lee la posicion del jugador en los datos del usuario y compara las tres
+     * senales (llegada / consumo / destino). Solo log: no avanza `posicion`
+     * ni escribe `resueltos[]` (eso llega en el slice 4).
+     */
+    private void sampleRouteProgress() {
+        Route route = currentRoute;
+        if (route == null || gameEngine == null) return;
+        com.gpsquest96.emulator.core.EmulationPipeline pipeline =
+                gameEngine.getEmulationPipeline();
+        if (pipeline == null || pipeline.getMmu() == null) return;
+        android.location.Location fix = getLastLocationFix();
+        if (fix == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastRouteProgressMs < ROUTE_SAMPLE_INTERVAL_MS) return;
+        lastRouteProgressMs = now;
+        final com.gpsquest96.emulator.core.EmulationPipeline.Mmu mmu = pipeline.getMmu();
+        RomPositionReader.Position position = RomPositionReader.read(
+                new RomPositionReader.MemoryReader() {
+                    @Override
+                    public int read(int address) {
+                        return mmu.read(address);
+                    }
+                });
+        boolean mapState = gameEngine.getCurrentEmulatorState()
+                == GameEngine.EmulatorState.MAP;
+        int posicion = onboardPrefs().getInt(P_ROUTE_POSICION, 0);
+        RouteProgressTracker.Sample sample = routeProgressTracker.sample(route,
+                posicion, position, fix.getLatitude(), fix.getLongitude(), mapState);
+        String line = sample.logLine();
+        if (!line.equals(lastRouteProgressLog)) {
+            lastRouteProgressLog = line;
+            Log.i("GameEngine", line);
+        }
     }
 
     /**
@@ -2958,12 +3243,156 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }
             });
         }
+
+        @Override
+        public void onEmulatorStateChanged(final GameEngine.EmulatorState newState) {
+            // Spec 016, slice 4: la UI reacciona sola al estado del emulador.
+            // Ya llega en el hilo principal (GameEngine lo publica ahi).
+            // BATTLE -> pantalla completa; MAP -> mapa real; INTRO/BOOT no
+            // abren el mapa aun; MENU/PAUSE no cambian la vista.
+            if (newState == null) return;
+            Log.i("GameEngine", "016 estado emulador: " + newState);
+            switch (newState) {
+                case BATTLE:
+                    applyViewMode(true);
+                    break;
+                case MAP:
+                    applyViewMode(false);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        @Override
+        public void onRouteNodeResolved(final int nodeIndex) {
+            // Spec 004, slice 4: ya llega en el hilo principal (GameEngine
+            // lo publica ahí). El nodo 0 resuelto vuelve el ancla
+            // inmutable (R1): por fin `route_nodo0_resuelto` tiene escritor.
+            Log.i("GameEngine", "004 nodo resuelto: " + nodeIndex);
+            if (nodeIndex == 0) {
+                onboardPrefs().edit().putBoolean("route_nodo0_resuelto", true).apply();
+            }
+            if (gameEngine != null && gameEngine.getRouteProgress() != null) {
+                lastRouteStatus = routeStatusLine(gameEngine.getRouteProgress());
+            }
+            refreshOsmStatusLine();
+        }
+
+        @Override
+        public void onRouteNodeSkipped(final int nodeIndex) {
+            // Spec 004, slice 6b: ya llega en el hilo principal (GameEngine
+            // lo publica ahí). El nodo saltado no cuenta como resuelto.
+            Log.i("GameEngine", "004 nodo saltado: " + nodeIndex);
+            if (gameEngine != null && gameEngine.getRouteProgress() != null) {
+                lastRouteStatus = routeStatusLine(gameEngine.getRouteProgress());
+            }
+            refreshOsmStatusLine();
+            showBlockMessage(getString(R.string.msg_route_skipped, nodeIndex));
+        }
+
+        @Override
+        public void onRouteNodeAction(final int nodeIndex,
+                final RouteNode.Action action, final float bearingDeg) {
+            // Spec 004, slice 5 (R9): ya llega en el hilo principal
+            // (GameEngine lo publica ahí). ENTER/TALK → auto-A sin
+            // cambiar de modo; USE/BATTLE/WAIT → Modo Sofá para hacerlo
+            // a mano. Una secuencia / un aviso por nodo y ruta: el
+            // anti-atasco es acotado y no se rearma solo.
+            if (gameEngine == null || gameEngine.getRouteProgress() == null) return;
+            RouteProgress progress = gameEngine.getRouteProgress();
+            String romKey = progress.route.romKey;
+            if (routeActionRomKey == null || !routeActionRomKey.equals(romKey)) {
+                routeActionRomKey = romKey;
+                routeActionNodes.clear();
+            }
+            RouteAutoAction.Kind kind = RouteAutoAction.kindFor(action);
+            if (kind == RouteAutoAction.Kind.AUTO_A) {
+                if (routeActionNodes.contains(nodeIndex)) return;
+                routeActionNodes.add(nodeIndex);
+                routeAutoAction = new RouteAutoAction.Sequence(nodeIndex);
+                routeAutoActionBearing = bearingDeg;
+                vibrateRouteActionOnce();
+                Log.i("GameEngine", "004 auto-A nodo " + nodeIndex + " (" + action + ")");
+                runRouteAutoActionTick();
+            } else if (kind == RouteAutoAction.Kind.GO_SOFA) {
+                if (routeActionNodes.contains(nodeIndex)) return;
+                routeActionNodes.add(nodeIndex);
+                if (gameEngine.getControlModeManager().getCurrentMode()
+                        != ControlModeManager.ControlMode.SOFA) {
+                    gameEngine.getControlModeManager().setMode(
+                            ControlModeManager.ControlMode.SOFA);
+                    handleModeSwitch(ControlModeManager.ControlMode.SOFA);
+                }
+                showBlockMessage("Nodo " + nodeIndex + " (" + action
+                        + "): hazlo a mano en Modo Sofá");
+                Log.i("GameEngine", "004 nodo " + nodeIndex + " (" + action + ") -> Modo Sofá");
+            }
+        }
+
+        @Override
+        public void onPathDirection(final Pathfinder.Direction direction) {
+            // Spec 019, slice 1 (M3): ya llega en el hilo principal
+            // (GameEngine lo publica ahí). Un paso real = una dirección
+            // del camino = una casilla: se pulsa y se suelta a los
+            // PATH_PRESS_MS, sin esperar al siguiente paso.
+            if (direction == null) return;
+            pressPathDirection(direction);
+        }
     };
+
+    /** Línea de ruta: posición, resueltos y, si los hay, saltados (6b). */
+    private String routeStatusLine(RouteProgress p) {
+        String line = "Ruta: pos " + p.getPosition() + "/" + p.getNodeCount()
+                + " · resueltos " + p.resolvedCount();
+        if (p.skippedCount() > 0) line += " · saltados " + p.skippedCount();
+        return line;
+    }
+
+    /**
+     * Spec 004, slice 6b: válvula de escape (R10). Salta a mano el
+     * pendiente más alto (el que el re-enganche devolvería primero),
+     * con confirmación explícita: el salto no cuenta como resuelto y no
+     * se puede deshacer. Sin pendientes, solo avisa.
+     */
+    private void askSkipPendingRouteNode() {
+        if (gameEngine == null || gameEngine.getRouteProgress() == null) {
+            showBlockMessage(getString(R.string.msg_route_skip_none));
+            return;
+        }
+        RouteProgress progress = gameEngine.getRouteProgress();
+        java.util.List<Integer> pending = progress.pendingIndices();
+        if (pending.isEmpty()) {
+            showBlockMessage(getString(R.string.msg_route_skip_none));
+            return;
+        }
+        final int nodeIndex = pending.get(pending.size() - 1);
+        RouteNode node = progress.route.nodes.get(nodeIndex);
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.msg_route_skip_title))
+                .setMessage(getString(R.string.msg_route_skip_confirm,
+                        nodeIndex, node.action, node.poi))
+                .setPositiveButton(getString(R.string.msg_route_skip_button),
+                        new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                RouteProgress.SkipOutcome outcome =
+                                        gameEngine.skipRouteNode(nodeIndex);
+                                if (!outcome.isOk()) {
+                                    showBlockMessage(outcome.reason);
+                                }
+                            }
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
 
     @Override
     protected void onResume() {
         super.onResume();
         if (glSurfaceView != null) glSurfaceView.onResume();
+        // D-VID-2 (020 slice 3): un render por vsync; onPause lo retira.
+        android.view.Choreographer.getInstance().postFrameCallback(vsyncCallback);
         gameEngine.resume();
         registerStepCounter();
         startFramePump();
@@ -2978,8 +3407,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Sin guardar durante el onboarding (evita binario flag-0 prematuro).
         if (!onboardingActive) saveGameState();
         if (glSurfaceView != null) glSurfaceView.onPause();
+        android.view.Choreographer.getInstance().removeFrameCallback(vsyncCallback);
         if (gameEngine != null) gameEngine.pause();
         if (hudHandler != null) hudHandler.removeCallbacks(hudUpdater);
+        releaseRouteAutoAction();
         stopFramePump();
         unregisterStepCounter();
     }
@@ -3060,10 +3491,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Ãºnica y opaca (VISION L16); la ROM solo aparece a pantalla completa
         // en Vista: Juego / Modo SofÃ¡, con alfa 1.0.
 
-        // Limiter no bloqueante: 60 FPS por retorno pasivo (sin sleep en GL).
-        private static final long TARGET_FPS = 60;
-        private static final long FRAME_INTERVAL_NS = 1000000000L / TARGET_FPS;
-        private long lastFrameNs = 0;
+        // D-VID-2 (020 slice 3): sin limiter manual; el ritmo lo marca
+        // Choreographer (ver vsyncCallback en MainActivity).
 
         private final EmulationPipeline pipeline;
 
@@ -3079,13 +3508,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         private int atlasTexId = 0;
         private volatile int[] atlasPixels = null;
         private volatile boolean atlasDirty = false;
-        // Sprite OW compuesto desde VRAM (16x16 ARGB, Ã­ndice 0 transparente).
+        // Avatar propio de Miguel (32x56 ARGB, indice 0 transparente).
         private int spriteTexId = 0;
         private volatile int[] spritePixels = null;
         private volatile boolean spriteDirty = false;
         private boolean spriteReady = false;
         private FloatBuffer spriteQuadBuffer;
-        private GBMapRenderer gbMap;
+        // Mapa ilustrado (spec 018): única base, sin raster ni tiles.
+        private IllustratedMapRenderer map;
         private volatile long lastMoveMs = 0;
         private volatile float facingDeg = 180f; // abajo por defecto
         private int frameCount = 0;
@@ -3117,11 +3547,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
 
         /**
-         * Recibe el sprite OW compuesto (16x16 ARGB) desde el worker.
+         * Recibe el cuadro del avatar propio (32x56 ARGB, spec 017 slice 1).
          * volatile: el hilo GL lo sube en el prÃ³ximo frame.
          */
         public void setSpritePixels(int[] pixels) {
-            if (pixels == null || pixels.length != 16 * 16) return;
+            if (pixels == null || pixels.length != com.gpsquest96.avatar.AvatarSprites.FRAME_W * com.gpsquest96.avatar.AvatarSprites.FRAME_H) return;
             spritePixels = pixels;
             spriteDirty = true;
         }
@@ -3139,20 +3569,46 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
 
         /**
-         * Marca movimiento + rumbo (joystick atan2 o bearing GPS).
-         * Reservado para orientar el futuro sprite OW de la ROM (B4).
+         * Marca movimiento + rumbo (joystick atan2 o bearing GPS). El avatar
+         * propio (spec 017 slice 1) lo usa para elegir direccion y paso.
          */
         public void noteMovement(float degrees) {
             lastMoveMs = System.currentTimeMillis();
             facingDeg = degrees;
-            if (spriteExtractor != null) spriteExtractor.notePlayerMove();
         }
 
-        public void setSpriteExtractor(com.gpsquest96.render.SpriteExtractor se) {
-            spriteExtractor = se;
+        // Avatar propio (spec 017 slice 1): genero del perfil + cuadro actual.
+        private com.gpsquest96.avatar.AvatarData.Gender avatarGender =
+                com.gpsquest96.avatar.AvatarData.Gender.BOY;
+        private int lastAvatarKey = -1;
+
+        /** Genero del perfil (IntroActivity / SaveManager); BOY por defecto. */
+        public void setAvatarGender(com.gpsquest96.avatar.AvatarData.Gender gender) {
+            if (gender != null) avatarGender = gender;
+            lastAvatarKey = -1; // fuerza la subida del cuadro que toque
         }
 
-        private com.gpsquest96.render.SpriteExtractor spriteExtractor = null;
+        /**
+         * Elige el cuadro del avatar segun rumbo y movimiento y lo sube si
+         * cambio. Hilo GL, cada frame: el paso alterna cada 180 ms mientras
+         * hay movimiento; parado = cuadro A. Sin hilos nuevos.
+         */
+        private void updateAvatarSprite() {
+            com.gpsquest96.avatar.AvatarSprites.Direction dir =
+                    com.gpsquest96.avatar.AvatarSprites.directionFor(facingDeg);
+            boolean mirror = com.gpsquest96.avatar.AvatarSprites.mirrorFor(facingDeg);
+            int phase = com.gpsquest96.avatar.AvatarSprites.phaseFor(
+                    System.currentTimeMillis(), lastMoveMs);
+            int key = (avatarGender.ordinal() * 100)
+                    + (dir.ordinal() * 10) + phase * 2 + (mirror ? 1 : 0);
+            if (key == lastAvatarKey) return;
+            lastAvatarKey = key;
+            int[] px = mirror
+                    ? com.gpsquest96.avatar.AvatarSprites.pixelsMirrored(avatarGender, dir, phase)
+                    : com.gpsquest96.avatar.AvatarSprites.pixels(avatarGender, dir, phase);
+            setSpritePixels(px);
+        }
+
 
         /**
          * PosiciÃ³n exacta para el offset sub-pÃ­xel (hilo UI â†’ hilo GL).
@@ -3163,9 +3619,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
 
         /**
-         * Recibe el raster OSM (hilo worker â†’ hilo GL, swap volÃ¡til).
+         * Recibe los datos OSM (hilo worker â†’ hilo GL, swap volÃ¡til).
          * spec 015 B2/D-23: el worker suele entregar los datos ANTES de que
-         * exista `gbMap` (se crea en onSurfaceCreated, hilo GL). Se guarda el
+         * exista `map` (se crea en onSurfaceCreated, hilo GL). Se guarda el
          * Ãºltimo payload y se aplica en cuanto el mapa nace; si no, el
          * lienzo se queda plano hasta moverse 30 m.
          */
@@ -3175,20 +3631,22 @@ public class MainActivity extends Activity implements SensorEventListener {
             pendingOsmLat = centerLat;
             pendingOsmLon = centerLon;
             pendingOsmReady = true;
-            if (gbMap != null) {
-                gbMap.setElements(elements, centerLat, centerLon);
+            osmCenterLat = centerLat;
+            osmCenterLon = centerLon;
+            if (map != null) {
+                map.setElements(elements, centerLat, centerLon);
                 pendingOsmReady = false;
             }
         }
 
         /**
          * Nodos de la Ruta Maestra (spec 004 slice 2, hilo worker → hilo GL).
-         * Mismo patrón que el raster: si el mapa aún no existe, se guarda.
+         * Mismo patrón que los datos OSM: si el mapa aún no existe, se guarda.
          */
         public void feedRouteNodes(java.util.List<RouteNode> nodes) {
             pendingRoute = nodes;
-            if (gbMap != null) {
-                gbMap.setRouteNodes(nodes);
+            if (map != null) {
+                map.setRouteNodes(nodes);
                 pendingRoute = null;
             }
         }
@@ -3199,12 +3657,20 @@ public class MainActivity extends Activity implements SensorEventListener {
         private volatile double pendingOsmLat = 0.0;
         private volatile double pendingOsmLon = 0.0;
         private volatile boolean pendingOsmReady = false;
+        /** Centro del ultimo OSM aplicado: fallback si mapLat/mapLon siguen en 0,0. */
+        private volatile double osmCenterLat = 0.0;
+        private volatile double osmCenterLon = 0.0;
 
         /**
          * Zoom UI delegado al mapa (cromo, hilo seguro: volatile).
          */
         public void setMapZoom(float z) {
-            if (gbMap != null) gbMap.setZoom(z);
+            if (map != null) map.setZoom(z);
+        }
+
+        /** Zoom UI actual del mapa (1.0f sin mapa). */
+        public float getMapZoom() {
+            return (map != null) ? map.getZoom() : 1f;
         }
 
         private int compileShader(int type, String src) {
@@ -3282,14 +3748,14 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         /**
          * Punto neutro de posicion (VISION.md: cromo de UI, no contenido).
-         * Blanco sobre verde GB; el sprite OW de la ROM lo reemplaza (B4).
+         * Blanco sobre verde GB; el avatar propio lo reemplaza (spec 017 slice 1).
          * qw = qh * (surfH/surfW) para pixeles cuadrados.
          */
         private void buildMarkerQuad() {
             // spec 015 B2/D-10: el punto neutro mide lo mismo que el sprite
             // (1 celda del mapa) para que la posiciÃ³n no "flote" al hacer zoom.
             float px = 0f;
-            if (gbMap != null) px = gbMap.cellPixels();
+            if (map != null) px = map.cellPixels();
             if (px <= 0f) px = Math.min(surfW, surfH) * MARKER_H;
             if (px < 32f) px = 32f;
             float qh = (surfH > 0) ? (px / surfH) * 2f : MARKER_H;
@@ -3301,22 +3767,28 @@ public class MainActivity extends Activity implements SensorEventListener {
                     -hw, hh, hw, hh});
         }
 
-        // â”€â”€ Quad del sprite OW (16x16 escalado, centrado) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ---- Quad del avatar propio (32x56 escalado, centrado) ----
         private static final float SPRITE_FRAC = 1f / 6f; // respaldo sin mapa
         private FloatBuffer spriteTexBuffer;
         /** Zoom con el que se dimensionÃ³ el quad (spec 015 B2/D-10). */
         private float spriteQuadZoom = -1f;
 
         private void buildSpriteQuad() {
-            // spec 015 B2/D-10: el personaje ocupa ~1 celda del mapa (la
-            // convenciÃ³n del overworld GB: jugador = 1 tile de 8x8), asÃ­ que
-            // crece y decrece con el zoom en vez de flotar a 1/6 de pantalla.
+            // spec 015 B2/D-10 + spec 017 slice 1: el avatar ocupa 1 celda de
+            // ANCHO y conserva la proporcion del cuadro (32x56, alto 1,75
+            // celdas), centrado en la posicion. Crece y decrece con el zoom
+            // en vez de flotar a 1/6 de pantalla. Precedente: el viejo
+            // PlayerRenderer 16x24, misma convencion de UV invertida.
             float px = 0f;
-            if (gbMap != null) px = gbMap.cellPixels();
+            if (map != null) px = map.cellPixels();
             if (px <= 0f) px = Math.min(surfW, surfH) * SPRITE_FRAC;
             if (px < 32f) px = 32f;
             float w = surfW > 0 ? (px / surfW) * 2f : 0.2f;
-            float h = surfH > 0 ? (px / surfH) * 2f : 0.2f;
+            float h = surfH > 0
+                    ? (px * com.gpsquest96.avatar.AvatarSprites.FRAME_H
+                            / com.gpsquest96.avatar.AvatarSprites.FRAME_W / surfH) * 2f
+                    : 0.2f * com.gpsquest96.avatar.AvatarSprites.FRAME_H
+                            / com.gpsquest96.avatar.AvatarSprites.FRAME_W;
             float hw = w / 2f;
             float hh = h / 2f;
             spriteQuadBuffer = floatBufferOf(new float[]{
@@ -3326,7 +3798,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             spriteTexBuffer = floatBufferOf(new float[]{
                     0f, 1f, 1f, 1f,
                     0f, 0f, 1f, 0f});
-            spriteQuadZoom = (gbMap != null) ? gbMap.getZoom() : 1f;
+            spriteQuadZoom = (map != null) ? map.getZoom() : 1f;
         }
 
         private void createFrameTexture() {
@@ -3434,13 +3906,13 @@ public class MainActivity extends Activity implements SensorEventListener {
                 atlasDirty = false;
                 // spec 015 B3b: desde aquÃ­ el mapa puede pintar pixel art real
                 // (antes el atlas existÃ­a en GL pero nadie lo muestreaba).
-                if (gbMap != null) gbMap.setAtlasTexture(atlasTexId);
+                // (spec 018: el mapa ilustrado no muestrea el atlas VRAM).
             } catch (Throwable t) {
                 Log.w("GameEngine", "Atlas upload omitido", t);
             }
         }
 
-        // â”€â”€ Textura del sprite OW (16x16, RGBA, NEAREST) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ---- Textura del avatar propio (32x56, RGBA, NEAREST) ----
         private void createSpriteTexture() {
             int[] tex = new int[1];
             GLES20.glGenTextures(1, tex, 0);
@@ -3455,13 +3927,13 @@ public class MainActivity extends Activity implements SensorEventListener {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,
                     GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
             java.nio.ByteBuffer empty = java.nio.ByteBuffer.allocateDirect(
-                    16 * 16 * 4).order(java.nio.ByteOrder.nativeOrder());
-            for (int i = 0; i < 16 * 16; i++) {
+                    com.gpsquest96.avatar.AvatarSprites.FRAME_W * com.gpsquest96.avatar.AvatarSprites.FRAME_H * 4).order(java.nio.ByteOrder.nativeOrder());
+            for (int i = 0; i < com.gpsquest96.avatar.AvatarSprites.FRAME_W * com.gpsquest96.avatar.AvatarSprites.FRAME_H; i++) {
                 empty.put((byte) 0).put((byte) 0).put((byte) 0).put((byte) 0);
             }
             empty.position(0);
             GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
-                    16, 16, 0, GLES20.GL_RGBA,
+                    com.gpsquest96.avatar.AvatarSprites.FRAME_W, com.gpsquest96.avatar.AvatarSprites.FRAME_H, 0, GLES20.GL_RGBA,
                     GLES20.GL_UNSIGNED_BYTE, empty);
         }
 
@@ -3475,8 +3947,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             }
             try {
                 java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocateDirect(
-                        16 * 16 * 4).order(java.nio.ByteOrder.nativeOrder());
-                for (int i = 0; i < 16 * 16; i++) {
+                        com.gpsquest96.avatar.AvatarSprites.FRAME_W * com.gpsquest96.avatar.AvatarSprites.FRAME_H * 4).order(java.nio.ByteOrder.nativeOrder());
+                for (int i = 0; i < com.gpsquest96.avatar.AvatarSprites.FRAME_W * com.gpsquest96.avatar.AvatarSprites.FRAME_H; i++) {
                     int px = spritePixels[i];
                     // ByteBuffer RGBA: el ARGB de Java es 0xAARRGGBB.
                     buf.put((byte) ((px >> 16) & 0xFF)); // R
@@ -3487,7 +3959,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 buf.position(0);
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, spriteTexId);
                 GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0,
-                        16, 16, GLES20.GL_RGBA,
+                        com.gpsquest96.avatar.AvatarSprites.FRAME_W, com.gpsquest96.avatar.AvatarSprites.FRAME_H, GLES20.GL_RGBA,
                         GLES20.GL_UNSIGNED_BYTE, buf);
                 spriteDirty = false;
                 spriteReady = true;
@@ -3532,20 +4004,21 @@ public class MainActivity extends Activity implements SensorEventListener {
             createFrameTexture();
             createAtlasTexture();
             createSpriteTexture();
-            gbMap = new GBMapRenderer();
-            if (!gbMap.initialize()) {
-                Log.e("GameEngine", "Mapa GBC rechazado: sin capa de mapa");
-                gbMap = null;
+            // Mapa ilustrado (spec 018): única base, sin raster ni tiles.
+            map = new IllustratedMapRenderer();
+            if (!map.initialize()) {
+                Log.e("GameEngine", "Mapa ilustrado rechazado: sin capa de mapa");
+                map = null;
             } else {
-                gbMap.setViewport(surfW, surfH);
-                // spec 015 D-23: el raster pudo llegar antes que el mapa.
+                map.setViewport(surfW, surfH);
+                // spec 015 D-23: los datos pudieron llegar antes que el mapa.
                 if (pendingOsmReady) {
-                    gbMap.setElements(pendingOsm, pendingOsmLat, pendingOsmLon);
+                    map.setElements(pendingOsm, pendingOsmLat, pendingOsmLon);
                     pendingOsmReady = false;
                     Log.i("GameEngine", "OSM pendiente aplicado al mapa");
                 }
                 if (pendingRoute != null) {
-                    gbMap.setRouteNodes(pendingRoute);
+                    map.setRouteNodes(pendingRoute);
                     pendingRoute = null;
                     Log.i("GameEngine", "Ruta pendiente aplicada al mapa");
                 }
@@ -3559,7 +4032,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             surfH = height;
             buildMarkerQuad(); // punto neutro con la superficie real
             buildSpriteQuad(); // sprite OW con la superficie real
-            if (gbMap != null) gbMap.setViewport(width, height); // celdas cuadradas
+            if (map != null) map.setViewport(width, height);
         }
 
         /**
@@ -3654,7 +4127,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         /**
          * Punto neutro de posicion (VISION.md): quad blanco sobre el mapa.
-         * Sin sprites propios; el sprite OW de la ROM lo reemplaza (B4).
+         * Sin avatar listo; el avatar propio lo reemplaza (spec 017 slice 1).
          */
         private void drawMarker() {
             if (!gridOk || markerBuffer == null) return;
@@ -3675,7 +4148,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
 
         /**
-         * Sprite OW de la ROM sobre el mapa (B4). false = sin sprite listo,
+         * Avatar propio sobre el mapa (spec 017 slice 1). false = sin sprite listo,
          * el llamador conserva el punto blanco neutro (RF-04).
          */
         private boolean drawSprite() {
@@ -3719,32 +4192,43 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         @Override
         public void onDrawFrame(GL10 gl) {
-            // Retorno pasivo si no tocan 16,67 ms (60 fps): el hardware
-            // distribuye el refresco sin congelar el DisplayManager.
-            long nowNs = System.nanoTime();
-            if (nowNs - lastFrameNs < FRAME_INTERVAL_NS) return;
-            lastFrameNs = nowNs;
+            // D-VID-2 (020 slice 3): sin throttle manual. El ritmo lo marca
+            // Choreographer (un onDrawFrame por vsync, RENDERMODE_WHEN_DIRTY);
+            // el retorno pasivo de antes era el segundo reloj que desincronizaba.
             try {
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
                 boolean ppuValid = uploadPpuTexture();
                 uploadAtlasTexture();
+                // Avatar propio (spec 017 slice 1): el cuadro se elige aqui
+                // para que la subida del sprite lo recoja en este mismo frame.
+                if (!ppuFullscreen) updateAvatarSprite();
                 uploadSpriteTexture();
                 if (ppuFullscreen && ppuValid) {
                     // Modo Juego: la ROM manda (intro 100% intacta y opaca).
                     drawPpuFullscreen(1.0f);
                 } else {
-                    // spec 015 B1: Vista: Mapa = solo datos OSM, capa Ãºnica y
-                    // opaca. Sin datos no se pinta terreno (ni pasto procedural
-                    // ni damero): queda el glClearColor. La PPU no se mezcla
-                    // aquÃ­; se ve a pantalla completa en Vista: Juego.
-                    if (gbMap != null) gbMap.draw(mapLat, mapLon);
+                    // spec 018: UNA sola capa base, el mapa ilustrado. Sin
+                    // datos de vector es pergamino (D5), nunca raster ni
+                    // tiles. La PPU no se mezcla aquí; se ve a pantalla
+                    // completa en Vista: Juego.
+                    if (map != null) {
+                        // Guarda defensiva: si el centro aún no llegó (arranque en
+                        // frío), usa el centro del OSM pendiente en vez de 0,0.
+                        double lat = mapLat;
+                        double lon = mapLon;
+                        if (lat == 0.0 && lon == 0.0) {
+                            lat = osmCenterLat;
+                            lon = osmCenterLon;
+                        }
+                        map.draw(lat, lon);
+                    }
                     if (gridProgram != 0) {
-                        // spec 015 B2/D-10: el quad del sprite va a 2 celdas y
-                        // debe rehacerse cuando cambia el zoom.
-                        if (gbMap != null && gbMap.getZoom() != spriteQuadZoom) {
+                        // spec 015 B2/D-10: el quad del avatar se rehace
+                        // cuando cambia el zoom.
+                        if (map != null && map.getZoom() != spriteQuadZoom) {
                             buildSpriteQuad();
                         }
-                        // Sprite OW extraÃ­do de la ROM; punto blanco si aÃºn no hay.
+                        // Avatar propio de Miguel; punto blanco si aun no hay.
                         if (!drawSprite()) drawMarker();
                     }
                 }
