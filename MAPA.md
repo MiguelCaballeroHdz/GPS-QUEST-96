@@ -21,7 +21,42 @@ siempre (decisión 2026-11-10).
 
 ## Estado actual (2026-12-23)
 
-- EN CURSO: ruta oculta opcion 1 + disco de borde con pulso (tramo sobre #46, 97e4c40 rehecho dentro) — segundo agente — 2026-12-23
+- **Ruta oculta opcion 1 implementada (2026-12-23, eleccion de
+  Miguel relay Saul; PR #47 apilado sobre el #46, fila
+  #14 -> ... -> #45 -> #46 -> #47):** clase pura nueva
+  `HiddenRoutePlanner` (un BFS sobre `CollisionGrid` elige destino
+  oculto de borde/salida en la direccion rumbo GPS 0.65 + Meta
+  0.35, penaliza desvio lateral, premia borde; direcciones
+  consumidas un paso real = una casilla por `PathFollower`, sin
+  dibujar camino ni flecha en el mapa de ciudad).
+  `GameEngine.ensureHiddenRoute` recalcula solo por eventos (sin
+  ruta, cambio de mapa, giro sostenido >=45 grados en 2 syncs, fin
+  de ruta) y el atasco de 3 s recalcula excluyendo la casilla
+  bloqueada, sin perpendicular ciega; cero costo por frame en
+  regimen. Sin rejilla o sin salida: fallback por rumbo declarado
+  en log/HUD («Ruta oculta: sin rejilla/sin salida (fallback por
+  rumbo)»), nunca ruta inventada (M4); destino del jugador (M5),
+  pausa segura y eventos no se pisan. El commit congelado
+  `97e4c40` no entro tal cual: su arreglo del reloj R3 quedo
+  rehecho y revisado dentro de este tramo y `BearingDriver` es
+  solo el fallback declarado. Disco de borde spec 022: borde
+  interior 0.90 -> 0.82 NDC, disco ry 0.038 -> 0.052 y anillo de
+  pulso con la fase de 1600 ms del disco en pantalla, sin flecha.
+  Verificado: espejo Python del planificador en laberinto 9x7
+  (destino borde NE en 28 pasos sin atravesar paredes, recalculo
+  evitando la casilla bloqueada, sin destino mirando fuera) y
+  host test nuevo `HiddenRoutePlannerHostTest` registrado en
+  `run-java.sh`/`.ps1`, `IllustratedMapHostTest` crece con
+  borde/disco/pulso; sin JDK en la VM la suite Java no se afirma
+  corrida aqui. Sin cambios Gradle ni recursos. NO probado en
+  PC/POCO: la rejilla real depende del volcado 005 y si el mapa
+  no la trae se vera el fallback declarado. Gate que cierra
+  (Miguel): video continuo desde el mismo punto, GPS Real sin
+  tocar pantalla, salir de la zona a otra area sin regresar por
+  sus pasos, captura casilla/mapa inicio/salida + log de ruta, y
+  con Meta >1 km captura del disco de borde con pulso hacia el
+  punto; fusion en orden por Miguel tras el gate. Candado
+  retirado al cerrar este tramo.
 
 - **Diagnóstico Vista Juego, video de Miguel 2026-12-23 15:07
   (build #45 `0075a84` en su POCO; convive con el gate Modo Sofá
