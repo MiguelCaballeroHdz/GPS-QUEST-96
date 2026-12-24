@@ -11,12 +11,14 @@ import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.CollisionGrid;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.PathFollower;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.Route;
 import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteFormatException;
 import com.gpsquest96.route.RouteNode;
+import com.gpsquest96.route.NextPointGuide;
 import com.gpsquest96.route.RouteProgress;
 import com.gpsquest96.route.RouteValidator;
 import com.gpsquest96.route.SafeModeGuard;
@@ -110,6 +112,19 @@ public class GameEngine {
     // decide en consumePathStep con la señal del PathFollower.
     private final UnstuckHandler unstuckHandler = new UnstuckHandler();
 
+    // Ruta oculta (opcion 1 de Miguel, 2026-12-23): destino de
+    // borde/salida por rumbo+Meta calculado por HiddenRoutePlanner,
+    // sin dibujar camino. hiddenActive distingue este camino del
+    // destino elegido por el jugador (M5): el atasco de la ruta
+    // oculta recalcula excluyendo la casilla bloqueada, no prueba
+    // perpendiculares (ping-pong descartado por Miguel).
+    private final HiddenRoutePlanner.Policy hiddenPolicy =
+            new HiddenRoutePlanner.Policy();
+    private volatile boolean hiddenActive = false;
+    private volatile String hiddenStatus = "";
+    private volatile float hiddenPolicyBearingDeg = Float.NaN;
+    private String lastHiddenLogKey = "";
+
     // Spec 019, slice 3: Modo Seguro en runtime (M9). La guarda lleva el
     // estado (pausado o no, con histéresis); la evalúa MainActivity en
     // cada fix con los datos OSM ya en memoria y avisa aquí. El flag
@@ -125,6 +140,9 @@ public class GameEngine {
     // de solo lectura). La ruta y el archivo los pone MainActivity con
     // setRoute(); por defecto no hay ruta activa y no se evalúa nada.
     private volatile RouteProgress routeProgress;
+    // Spec 022: guía del punto siguiente (resaltado + geovalla). Vive
+    // junto al progreso; su índice se persiste en el campo `guia`.
+    private volatile NextPointGuide nextPointGuide;
     private java.io.File routeProgressFile;
     private RouteValidator.RomSnapshot lastRomSnapshot;
     private int lastEvaluatedFixCount = -1;
@@ -653,8 +671,14 @@ public class GameEngine {
             }
         }
 
-        if (!outcome.changed) return;
-        Log.i(TAG, outcome.formatLog());
+        // Spec 022: la guía se sincroniza con `posicion` (re-enganche
+        // la baja, el avance la sube) y avanza por geovalla con este
+        // fix si es fiable. Corre aunque `posicion` no cambie: con el
+        // avatar atascado el resaltado igual salta al entrar al radio.
+        boolean guideChanged = advanceGuideOnRealFix(outcome, real);
+
+        if (!outcome.changed && !guideChanged) return;
+        if (outcome.changed) Log.i(TAG, outcome.formatLog());
         // 019 slice 4 (M1): primero a disco, despues se anuncia. Si
         // guardar falla, la resolucion queda en cola sin anunciar y
         // persistRouteProgress reintentara en el siguiente fix.
@@ -663,7 +687,75 @@ public class GameEngine {
         }
         persistRouteProgress(outcome.resolvedIndex >= 0
                 ? "checkpoint nodo " + outcome.resolvedIndex
-                : "cambio de posicion");
+                : (guideChanged && !outcome.changed
+                        ? "guia punto siguiente" : "cambio de posicion"));
+    }
+
+    /**
+     * Spec 022: sincroniza la guía con el paso del progreso y la
+     * evalúa contra la geovalla con el fix real recién procesado.
+     * La llegada exige fix fiable (precisión conocida y ≤ radio
+     * efectivo); un fix impreciso no mueve la meta. Deja el índice
+     * nuevo en el progreso para que el guardado atómico de siempre
+     * lo lleve a disco.
+     *
+     * @return true si el índice de la guía cambió
+     */
+    private boolean advanceGuideOnRealFix(RouteProgress.Outcome outcome,
+            double[] real) {
+        NextPointGuide guide = nextPointGuide;
+        if (guide == null || routeProgress == null) return false;
+        boolean changed = guide.syncWithProgress(
+                routeProgress.getPosition(), outcome.reengagedFrom >= 0);
+        com.gpsquest96.route.RouteNode node = guide.nextNode();
+        float accuracyM = controlModeManager.getRealAccuracyM();
+        boolean reliable = node != null && NextPointGuide
+                .isReliableForArrival(accuracyM, node);
+        if (node != null && !reliable) {
+            // Diagnóstico de gate: dentro del radio pero sin llegada
+            // por precisión. Queda en el log para la hoja de veredicto;
+            // la semántica de llegada no cambia.
+            double distM = guide.distanceToNextM(real[0], real[1]);
+            if (NextPointGuide.arrivalBlockedByAccuracy(distM, accuracyM, node)) {
+                Log.i(TAG, "022 llegada bloqueada por precision nodo="
+                        + guide.guideIndex() + " dist=" + Math.round(distM)
+                        + " m precision=" + (Float.isNaN(accuracyM)
+                                ? "desconocida" : Math.round(accuracyM) + " m"));
+            }
+        }
+        NextPointGuide.Result result =
+                guide.onPlayerPosition(real[0], real[1], reliable);
+        if (result.advanced) Log.i(TAG, result.formatLog());
+        changed = changed || result.advanced;
+        if (changed) routeProgress.setGuideIndex(guide.guideIndex());
+        return changed;
+    }
+
+    /**
+     * Spec 022: evalúa la guía contra la posición simulada de Modo
+     * Sofá (la del mapa, que el jugador mueve con el joystick). En
+     * Sofá no hay sensor que pueda mentir: la posición es la del
+     * mapa y la geovalla avanza igual, para que el gate de Sofá
+     * pruebe el resaltado sin salir a la calle. Persiste si avanzó.
+     * La pausa segura no aplica: es una pausa de la ruta en GPS
+     * Real por avenidas, no del mapa de Sofá.
+     */
+    public void guideOnSimulatedPosition(double lat, double lon) {
+        NextPointGuide guide = nextPointGuide;
+        if (guide == null || routeProgress == null) return;
+        boolean changed = guide.syncWithProgress(
+                routeProgress.getPosition(), false);
+        NextPointGuide.Result result = guide.onPlayerPosition(lat, lon, true);
+        if (result.advanced) Log.i(TAG, result.formatLog());
+        changed = changed || result.advanced;
+        if (!changed) return;
+        routeProgress.setGuideIndex(guide.guideIndex());
+        persistRouteProgress("guia punto siguiente (sofa)");
+    }
+
+    /** Spec 022: guía del punto siguiente de la ruta activa, o null. */
+    public NextPointGuide getNextPointGuide() {
+        return nextPointGuide;
     }
 
     /**
@@ -741,6 +833,7 @@ public class GameEngine {
         routeSavePending = false;
         if (route == null) {
             routeProgress = null;
+            nextPointGuide = null;
             routeProgressFile = null;
             lastRomSnapshot = null;
             lastEvaluatedFixCount = -1;
@@ -756,6 +849,9 @@ public class GameEngine {
             Log.w(TAG, "Progreso guardado inválido, se empieza en 0: " + e.getMessage());
         }
         routeProgress = (loaded != null) ? loaded : new RouteProgress(route);
+        // Spec 022: la guía nace del índice guardado (o de `posicion`
+        // en progresos viejos sin campo `guia`).
+        nextPointGuide = new NextPointGuide(route, routeProgress.getGuideIndex());
         lastRomSnapshot = null;
         // 019 slice 4 (M1/M2): la restauracion es total y anterior a
         // evaluar ningun fix. Los fixes que ya existian antes de
@@ -789,6 +885,12 @@ public class GameEngine {
         RouteProgress.SkipOutcome outcome = routeProgress.skip(index);
         if (!outcome.isOk()) return outcome;
         Log.i(TAG, outcome.formatLog());
+        // Spec 022: saltar el nodo actual avanza `posicion`; la guía
+        // sube con ella para no resaltar un nodo ya saltado.
+        if (nextPointGuide != null
+                && nextPointGuide.syncWithProgress(routeProgress.getPosition(), false)) {
+            routeProgress.setGuideIndex(nextPointGuide.guideIndex());
+        }
         // 019 slice 4 (M1): el salto tambien se escribe antes de
         // anunciarse; si guardar falla queda pendiente de disco y se
         // reintenta en el siguiente fix, sin fingir que ya esta.
@@ -841,6 +943,8 @@ public class GameEngine {
         }
         synchronized (pathLock) {
             pathFollower = new PathFollower(grid, path, map[3], map[2], tileX, tileY);
+            hiddenActive = false;
+            hiddenPolicy.clear();
         }
         Log.i(TAG, "019 camino activo: " + path.size() + " pasos a ("
                 + tileX + "," + tileY + ") en " + map[0] + "/" + map[1]);
@@ -851,6 +955,87 @@ public class GameEngine {
     public void clearPath() {
         synchronized (pathLock) {
             pathFollower = null;
+            hiddenActive = false;
+            hiddenPolicy.clear();
+        }
+    }
+
+    /** Estado declarado de la ruta oculta para HUD/log (M4). */
+    public String hiddenRouteStatus() {
+        return hiddenStatus;
+    }
+
+    private void noteHiddenStatus(String status, String logKey) {
+        hiddenStatus = status;
+        if (!logKey.equals(lastHiddenLogKey)) {
+            lastHiddenLogKey = logKey;
+            Log.i(TAG, "ruta oculta: " + status);
+        }
+    }
+
+    /**
+     * Ruta oculta (opcion 1): asegura camino activo en caminata
+     * libre GPS Real. Recalcula solo por eventos (sin ruta, mapa
+     * nuevo, giro sostenido >=45, fin de ruta); el atasco recalcula
+     * en consumePathStep excluyendo la casilla bloqueada. Sin
+     * rejilla o sin salida en la direccion deseada devuelve false y
+     * declara el fallback en log/HUD: nunca ruta inventada (M4).
+     * Un destino fijado por el jugador (M5) no se pisa.
+     *
+     * @return true si la ruta oculta manda la cruceta por pasos.
+     */
+    public boolean ensureHiddenRoute(float desiredBearingDeg) {
+        if (emulatorBridge == null || safeModePaused) return false;
+        if (Float.isNaN(desiredBearingDeg)) {
+            noteHiddenStatus("sin rumbo (fallback por rumbo)",
+                    "sin-rumbo");
+            return hasActivePath() && hiddenActive;
+        }
+        int[] map = emulatorBridge.getCurrentMap();
+        if (map == null || map.length < 4) return false;
+        int mapKey = map[0] * 100000 + map[1];
+        synchronized (pathLock) {
+            boolean active = pathFollower != null
+                    && !pathFollower.isFinished();
+            if (active && !hiddenActive) return false; // destino M5
+            HiddenRoutePlanner.Reason reason = hiddenPolicy.decide(
+                    active, mapKey, desiredBearingDeg);
+            if (active && reason == HiddenRoutePlanner.Reason.NONE) {
+                return true;
+            }
+            CollisionGrid grid = emulatorBridge.getCollisionGrid(
+                    map[0], map[1]);
+            if (grid == null) {
+                pathFollower = null;
+                hiddenActive = false;
+                noteHiddenStatus("sin rejilla " + map[0] + "/" + map[1]
+                        + " (fallback por rumbo)",
+                        "sin-rejilla-" + mapKey);
+                return false;
+            }
+            HiddenRoutePlanner.Plan plan = HiddenRoutePlanner.plan(
+                    grid, map[3], map[2], desiredBearingDeg, -1, -1);
+            if (plan == null) {
+                pathFollower = null;
+                hiddenActive = false;
+                noteHiddenStatus("sin salida en direccion "
+                        + Math.round(desiredBearingDeg)
+                        + " (fallback por rumbo)",
+                        "sin-salida-" + mapKey + "-"
+                                + Math.round(desiredBearingDeg / 45f));
+                return false;
+            }
+            pathFollower = new PathFollower(grid, plan.path,
+                    map[3], map[2], plan.destX, plan.destY);
+            hiddenActive = true;
+            hiddenPolicy.noteRoute(mapKey, desiredBearingDeg);
+            hiddenPolicyBearingDeg = desiredBearingDeg;
+            noteHiddenStatus("activa " + reason + ": " + plan.path.size()
+                    + " pasos a (" + plan.destX + "," + plan.destY
+                    + ") rumbo " + Math.round(desiredBearingDeg),
+                    "activa-" + mapKey + "-" + plan.destX + ","
+                            + plan.destY + "-" + reason);
+            return true;
         }
     }
 
@@ -946,7 +1131,42 @@ public class GameEngine {
             }
             long nowMs = System.currentTimeMillis();
             pathFollower.noteRomPosition(map[3], map[2], nowMs);
-            if (pathFollower.isStuck(nowMs) && !pathFollower.hasUnstickAttempt()) {
+            if (pathFollower.isStuck(nowMs) && hiddenActive
+                    && !pathFollower.hasUnstickAttempt()) {
+                // Ruta oculta atascada 3 s: recalcular el BFS desde la
+                // casilla ROM excluyendo la casilla que no se pudo
+                // pisar (NPC/puerta que la rejilla no ve). Nada de
+                // perpendicular ciega: el BFS conoce la colision y
+                // sale por la entrada/salida real o declara pausa.
+                pathFollower.markUnstickAttempted();
+                Pathfinder.Direction blockedDir =
+                        pathFollower.nextDirection();
+                int bx = blockedDir != null ? map[3] + blockedDir.dx : -1;
+                int by = blockedDir != null ? map[2] + blockedDir.dy : -1;
+                float desired = hiddenPolicyBearingDeg;
+                HiddenRoutePlanner.Plan plan = Float.isNaN(desired)
+                        ? null : HiddenRoutePlanner.plan(
+                                pathFollower.grid(), map[3], map[2],
+                                desired, bx, by);
+                if (plan != null) {
+                    pathFollower = new PathFollower(pathFollower.grid(),
+                            plan.path, map[3], map[2],
+                            plan.destX, plan.destY);
+                    noteHiddenStatus("atasco: recalculo sin (" + bx + ","
+                            + by + "), " + plan.path.size()
+                            + " pasos a (" + plan.destX + ","
+                            + plan.destY + ")",
+                            "atasco-" + bx + "," + by + "-" + nowMs);
+                    direction = pathFollower.consumeStep();
+                } else {
+                    noteHiddenStatus("atasco sin ruta alterna en ("
+                            + map[3] + "," + map[2] + ") (pausa)",
+                            "atasco-pausa-" + map[3] + "," + map[2]);
+                    pathFollower = null;
+                    hiddenActive = false;
+                    pathPaused = true;
+                }
+            } else if (pathFollower.isStuck(nowMs) && !pathFollower.hasUnstickAttempt()) {
                 pathFollower.markUnstickAttempted();
                 Pathfinder.Direction lateral = UnstuckHandler.lateralStep(
                         pathFollower.grid(), map[3], map[2],
