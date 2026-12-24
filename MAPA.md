@@ -21,6 +21,8 @@ siempre (decisión 2026-11-10).
 
 ## Estado actual (2026-12-23)
 
+- EN CURSO: ruta oculta opcion 1 + disco de borde con pulso (tramo sobre #46, 97e4c40 rehecho dentro) — segundo agente — 2026-12-23
+
 - **Diagnóstico Vista Juego, video de Miguel 2026-12-23 15:07
   (build #45 `0075a84` en su POCO; convive con el gate Modo Sofá
   PASA completo de ese día, no lo borra):** jaló pasos 111→777,
