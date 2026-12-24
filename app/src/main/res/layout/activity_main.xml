@@ -462,6 +462,26 @@
         android:focusable="false"
         android:visibility="gone" />
 
+    <!-- Spec 022: distancia al punto siguiente resaltado. No
+         interactivo; visible en GPS Real y en Sofá con ruta activa.
+         Sin fix fresco muestra «—» (nunca un número congelado). -->
+    <TextView
+        android:id="@+id/tv_next_point"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="24dp"
+        android:layout_marginBottom="120dp"
+        android:background="#800F380F"
+        android:padding="6dp"
+        android:text="Meta: —"
+        android:textColor="#9BBC0F"
+        android:textSize="14sp"
+        android:fontFamily="monospace"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <!-- Botón Desatorar (spec 019, slice 2, M7): un paso atrás por el
          camino sin caminar hacia atrás. Solo con camino activo (la
          MainActivity lo oculta sin camino); ocupa el hueco del joystick,

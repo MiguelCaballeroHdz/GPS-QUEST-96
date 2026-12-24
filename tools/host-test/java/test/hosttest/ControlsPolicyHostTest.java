@@ -60,6 +60,26 @@ public class ControlsPolicyHostTest {
         check(!ControlsPolicy.bearingIndicatorVisible(true, true, false),
                 "Sofa: sin indicador, el joystick es el control");
 
+        // Paso Sofa (sesion GPS 2026-12-21): el joystick entrega y
+        // positivo hacia abajo; arriba debe ser norte (lat sube),
+        // igual que la cruceta y el marcador de rumbo. Antes la
+        // latitud bajaba al empujar arriba: mapa al reves N-S.
+        double lat0 = 19.5275, lon0 = -96.9242;
+        double[] up = ControlsPolicy.sofaStep(lat0, lon0, 0f, -1f, 10.0);
+        check(up[0] > lat0 && up[1] == lon0, "Sofa arriba: norte, lat sube");
+        double[] down = ControlsPolicy.sofaStep(lat0, lon0, 0f, 1f, 10.0);
+        check(down[0] < lat0 && down[1] == lon0, "Sofa abajo: sur, lat baja");
+        double[] right = ControlsPolicy.sofaStep(lat0, lon0, 1f, 0f, 10.0);
+        check(right[1] > lon0 && right[0] == lat0, "Sofa derecha: este, lon sube");
+        double[] left = ControlsPolicy.sofaStep(lat0, lon0, -1f, 0f, 10.0);
+        check(left[1] < lon0 && left[0] == lat0, "Sofa izquierda: oeste, lon baja");
+        double[] ne = ControlsPolicy.sofaStep(lat0, lon0, 1f, -1f, 10.0);
+        check(ne[0] > lat0 && ne[1] > lon0, "Sofa diagonal arriba-derecha: noreste");
+        double movedM = Math.abs(up[0] - lat0) * 111320.0;
+        check(Math.abs(movedM - 10.0) < 0.01, "Sofa paso: magnitud en metros");
+        double[] still = ControlsPolicy.sofaStep(lat0, lon0, 0f, 0f, 10.0);
+        check(still[0] == lat0 && still[1] == lon0, "Sofa sin magnitud: no se mueve");
+
         System.out.println("ControlsPolicyHostTest OK (" + checks + " comprobaciones)");
     }
 }
