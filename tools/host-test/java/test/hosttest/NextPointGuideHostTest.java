@@ -115,6 +115,10 @@ public class NextPointGuideHostTest {
                 "precisión 45 m > radio 30 no es fiable");
         check(NextPointGuide.isReliableForArrival(10f, node),
                 "precisión 10 m es fiable");
+        check(!NextPointGuide.isReliableForArrival(0f, node),
+                "precisión 0 (sin hasAccuracy) no es fiable");
+        check(!NextPointGuide.isReliableForArrival(-3f, node),
+                "precisión negativa no es fiable");
     }
 
     /** Nodos pegados: una posición dentro de dos radios avanza en cadena. */
@@ -191,6 +195,31 @@ public class NextPointGuideHostTest {
                 "ruta completa");
         check("Meta: —".equals(NextPointGuide.distanceLabel(false, -5.0)),
                 "distancia negativa: —");
+        // Diagnóstico de llegada bloqueada por precisión (gate calle):
+        // dentro del radio (30 m) con fix impreciso, la etiqueta lo dice.
+        RouteNode node = route3().nodes.get(0);
+        check(NextPointGuide.arrivalBlockedByAccuracy(8.0, 45f, node),
+                "8 m con ±45 m: llegada bloqueada por precisión");
+        check(!NextPointGuide.arrivalBlockedByAccuracy(8.0, 10f, node),
+                "8 m con ±10 m: llegada fiable, sin bloqueo");
+        check(!NextPointGuide.arrivalBlockedByAccuracy(80.0, 45f, node),
+                "80 m: aún no llega, no es bloqueo");
+        check(NextPointGuide.arrivalBlockedByAccuracy(8.0, Float.NaN, node),
+                "8 m sin precisión conocida: bloqueada");
+        check(!NextPointGuide.arrivalBlockedByAccuracy(Double.NaN, 45f, node),
+                "sin distancia no hay bloqueo que diagnosticar");
+        check("Meta: 8 m \u00b7 espera GPS \u00b145 m".equals(
+                NextPointGuide.distanceLabel(false, 8.0, 45f, node)),
+                "etiqueta bloqueada con precisión");
+        check("Meta: 8 m \u00b7 espera GPS".equals(
+                NextPointGuide.distanceLabel(false, 8.0, Float.NaN, node)),
+                "etiqueta bloqueada sin precisión conocida");
+        check("Meta: 80 m".equals(
+                NextPointGuide.distanceLabel(false, 80.0, 45f, node)),
+                "fuera del radio la etiqueta no lleva aviso");
+        check("Meta: 8 m".equals(
+                NextPointGuide.distanceLabel(false, 8.0, 10f, node)),
+                "con fix fiable la etiqueta no lleva aviso");
     }
 
     /** El índice sobrevive en el JSON; el JSON viejo arranca en posicion. */

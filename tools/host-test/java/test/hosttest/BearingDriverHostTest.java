@@ -195,6 +195,24 @@ public class BearingDriverHostTest {
         check(!reset.isPressing() && reset.retainedDirection() == null,
                 "reset: sin presion ni retenida");
 
+        // Video 2026-12-23: rumbo oscilando tras la frontera 45 con
+        // la posicion ROM quieta (esquina de arboles/NPC). Adoptar
+        // cardinal por histeresis no reinicia el reloj de atasco:
+        // a los 3 s de inmovilidad ROM con movimiento real, R3
+        // libera igual aunque la retenida haya alternado.
+        BearingDriver corner = new BearingDriver();
+        check(presses(tick(corner, 0, 40f, true, 5, 5), Direction.UP),
+                "esquina: arranca UP");
+        check(presses(tick(corner, 1000, 60f, true, 5, 5), Direction.RIGHT),
+                "esquina: 60 adopta RIGHT, ROM quieta");
+        check(presses(tick(corner, 2000, 30f, true, 5, 5), Direction.UP),
+                "esquina: 30 adopta UP, ROM quieta");
+        out = tick(corner, 3000, 60f, true, 5, 5);
+        check(out.action == Action.RELEASE,
+                "esquina: 3 s ROM quieta libera pese a alternar cardinal");
+        check(out.wakeAtMs == 3300, "esquina: despertar R3 a los 300 ms");
+
         System.out.println("BearingDriverHostTest OK (" + checks + " comprobaciones)");
     }
 }
+

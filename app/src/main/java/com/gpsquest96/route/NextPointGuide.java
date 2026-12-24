@@ -117,8 +117,24 @@ public final class NextPointGuide {
      * aplicada al radio de la guía.
      */
     public static boolean isReliableForArrival(float accuracyM, RouteNode node) {
-        if (Float.isNaN(accuracyM)) return false;
+        // NaN, 0 o negativa = precisión desconocida (Location sin
+        // hasAccuracy devuelve 0): nunca fiable, no regala llegadas.
+        if (Float.isNaN(accuracyM) || accuracyM <= 0f) return false;
         return accuracyM <= effectiveRadiusM(node);
+    }
+
+    /**
+     * true si el jugador ya está dentro del radio efectivo pero la
+     * llegada no se puede declarar porque la precisión del fix no es
+     * fiable (desconocida o mayor que el radio). Es el caso «estoy
+     * encima del punto y no avanza»: sin este diagnóstico el gate de
+     * calle no distingue un bug de un fix urbano impreciso. Pura.
+     */
+    public static boolean arrivalBlockedByAccuracy(double distanceM,
+            float accuracyM, RouteNode node) {
+        if (Double.isNaN(distanceM) || distanceM < 0) return false;
+        if (distanceM > effectiveRadiusM(node)) return false;
+        return !isReliableForArrival(accuracyM, node);
     }
 
     /**
@@ -237,6 +253,29 @@ public final class NextPointGuide {
             return "Meta: " + Math.round(distanceM) + " m";
         }
         return String.format(Locale.ROOT, "Meta: %.1f km", distanceM / 1000.0);
+    }
+
+    /**
+     * Etiqueta con diagnóstico de precisión: si el jugador está
+     * dentro del radio pero la llegada está bloqueada por la
+     * precisión del fix, lo dice («Meta: 8 m · espera GPS ±45 m»)
+     * en vez de dejar un número que no avanza sin explicación. Fuera
+     * del radio, o con fix fiable, es la etiqueta simple. En Sofá se
+     * llama con precisión NaN y distancia simulada: si la posición
+     * simulada entra al radio la guía avanza en el mismo gesto, así
+     * que el aviso no aparece; quien llama pasa NaN solo en GPS Real
+     * sin precisión conocida.
+     */
+    public static String distanceLabel(boolean finished, double distanceM,
+            float accuracyM, RouteNode node) {
+        String base = distanceLabel(finished, distanceM);
+        if (finished || !arrivalBlockedByAccuracy(distanceM, accuracyM, node)) {
+            return base;
+        }
+        if (Float.isNaN(accuracyM) || accuracyM <= 0f) {
+            return base + " \u00b7 espera GPS";
+        }
+        return base + " \u00b7 espera GPS \u00b1" + Math.round(accuracyM) + " m";
     }
 
     @Override

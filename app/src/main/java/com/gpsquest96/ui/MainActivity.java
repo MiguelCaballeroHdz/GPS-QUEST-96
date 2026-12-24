@@ -55,6 +55,7 @@ import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.BearingDriver;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.UnstuckHandler;
@@ -2779,6 +2780,26 @@ public class MainActivity extends Activity implements SensorEventListener {
         // exista, este fallback se retira (spec 021, R1/R6).
         // Encargo calle 12 dic: en pausa segura el conductor por
         // rumbo vuelve a mandar (locomoción libre, ruta pausada).
+        // Ruta oculta (opcion 1 de Miguel): en caminata libre el
+        // destino de borde/salida por rumbo+Meta manda por pasos
+        // reales; solo sin rejilla/salida (declarado en log/HUD) o en
+        // pausa segura/evento conduce el fallback por rumbo.
+        if (gameEngine != null && speedMs > 0.5f
+                && !gameEngine.isSafeModePaused()
+                && !emulatorNeedsInput()) {
+            float bearingNow = derivedBearingDeg(fix);
+            float metaBearing = Float.NaN;
+            NextPointGuide guide = gameEngine.getNextPointGuide();
+            RouteNode node = guide != null ? guide.nextNode() : null;
+            if (node != null) {
+                metaBearing = HiddenRoutePlanner.initialBearingDeg(
+                        fix.getLatitude(), fix.getLongitude(),
+                        node.lat, node.lon);
+            }
+            float desired = HiddenRoutePlanner.desiredBearingDeg(
+                    !Float.isNaN(bearingNow), bearingNow, metaBearing);
+            gameEngine.ensureHiddenRoute(desired);
+        }
         boolean fallbackDrives = gameEngine == null || !gameEngine.hasActivePath()
                 || gameEngine.isSafeModePaused();
         if (gameRenderer != null && speedMs > 0.5f) {
@@ -2885,7 +2906,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         tvBearingIndicator.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (!visible) return;
         Pathfinder.Direction retained = bearingDriver.retainedDirection();
-        if (bearingDriver.isPaused()) {
+        String hidden = gameEngine.hiddenRouteStatus();
+        if (hidden != null && hidden.contains("fallback")) {
+            tvBearingIndicator.setText("Ruta oculta: " + hidden);
+        } else if (bearingDriver.isPaused()) {
             tvBearingIndicator.setText("Rumbo: pausa (atasco)");
         } else if (retained == null) {
             tvBearingIndicator.setText("Rumbo: —");
@@ -2894,7 +2918,6 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
-    /** Flecha + punto cardinal de una direccion retenida (R5). */
     /**
      * Spec 022: etiqueta de distancia al punto siguiente y paso del
      * marcador al renderer. Visible en GPS Real y en Sofá mientras
@@ -2916,6 +2939,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
                 == ControlModeManager.ControlMode.SOFA;
         double distance = Double.NaN;
+        float accuracyM = Float.NaN;
         if (sofa) {
             double[] coords = gameEngine.getControlModeManager()
                     .getCurrentCoordinates();
@@ -2928,10 +2952,15 @@ public class MainActivity extends Activity implements SensorEventListener {
                     fix.getTime(), System.currentTimeMillis())) {
                 distance = guide.distanceToNextM(
                         fix.getLatitude(), fix.getLongitude());
+                // Sin hasAccuracy, getAccuracy() devuelve 0: eso es
+                // precisión desconocida, no precisión perfecta.
+                accuracyM = fix.hasAccuracy() ? fix.getAccuracy() : Float.NaN;
             }
         }
-        tvNextPoint.setText(NextPointGuide.distanceLabel(
-                guide.isFinished(), distance));
+        tvNextPoint.setText(sofa
+                ? NextPointGuide.distanceLabel(guide.isFinished(), distance)
+                : NextPointGuide.distanceLabel(guide.isFinished(), distance,
+                        accuracyM, guide.nextNode()));
         tvNextPoint.setVisibility(View.VISIBLE);
         if (gameRenderer != null) {
             RouteNode node = guide.nextNode();
@@ -2944,6 +2973,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
+    /** Flecha + punto cardinal de una direccion retenida (R5). */
     private static String cardinalLabel(Pathfinder.Direction d) {
         switch (d) {
             case UP: return "▲ N";
