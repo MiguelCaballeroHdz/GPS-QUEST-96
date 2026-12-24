@@ -1,8 +1,27 @@
 # GPS Quest '96
 
-> **Estado (2026-12-21):** fila de fusión única vigente: **#14 → #15 →
+> **Estado (2026-12-23):** fila de fusión única vigente: **#14 → #15 →
 > #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-> #33 → #34 → #35 → #36 → #37 → #39 → #40**. El #40 es solo
+> #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45 →
+> #46 → #47**.
+> El #47 (opción 1 de Miguel, 2026-12-23) implementa la ruta
+> oculta de Vista Juego (destino de borde/salida por rumbo+Meta,
+> BFS sin dibujar camino; fallback declarado sin rejilla) y el
+> disco de borde con pulso más grande y menos pegado; el #46 es
+> el diagnóstico del video de ese día. Sin probar en PC/POCO:
+> gate saliendo de la zona a otra área, fusión de Miguel.
+> El #45 (sesión GPS 2026-12-23, Saul) diagnostica la llegada
+> bloqueada por precisión sin cambiar su semántica: dentro del
+> radio con fix impreciso, la etiqueta dice «Meta: N m · espera
+> GPS ±A m» y el log lo deja asentado para la hoja del gate.
+> El #44 es la **implementación de la spec 022** (revista
+> 2026-12-21 14:30, corrección Saul 14:00): punto siguiente
+> resaltado en color con geovalla y distancia «Meta: N m», sin
+> camino fijo ni flecha; el #43 es el restack de la spec
+> 022 sobre el #40 y el #42 se cerró sin fusionar con nota
+> (superseded). Sin probar en PC/POCO: el gate corre sobre el
+> build de este tramo, primero en Modo Sofá y después en calle
+> con luz. El #40 es solo
 > documentación (revista 2026-12-21 08:30: fila y build del
 > gate asentados; la app es la del #39). El #39 corrige la
 > inversión norte-sur del joystick en Modo Sofá
@@ -27,9 +46,9 @@
 > el 2026-12-19 tras portar sus tests D-TIM-1/D-TIM-3 en el #36.
 > El #19, superseded por el #29, también se cerró sin
 > fusionar. El #18 y el #10 ya se fusionaron el 2026-12-15. La
-> punta de código es el **#39** (`30cc59a`, corrección Sofá
-> sobre la 021 del #35; sin probar en PC/POCO: el build a
-> compilar para el gate de calle es este); el #30 (fix «GPS
+> punta de código es el **#47** (diagnóstico de precisión 022 sobre el #44, implementación 022 sobre
+> el #39 `30cc59a`; sin probar en PC/POCO: el build a compilar
+> para el gate es este, primero Sofá y después calle con luz); el #30 (fix «GPS
 > apagado») ya está
 > instalado en el POCO (reporte de Miguel 08:40 recogido por Saul:
 > arranque sin crash, caché reutilizada, sin la leyenda falsa «GPS
