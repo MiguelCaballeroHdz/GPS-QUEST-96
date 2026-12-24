@@ -113,6 +113,14 @@ public class MainActivity extends Activity implements SensorEventListener {
     private TextView tvOsmAttr;
 
     private GameEngine gameEngine;
+
+    // Spec 019, slice 4 (M10): contrato de modo de vista. El modo
+    // emulador manual elegido por el jugador es blindado (ningun cambio
+    // de estado cambia la vista); en modo auto las transiciones son
+    // automaticas y nunca pisan la eleccion persistida. Se crea perezoso
+    // desde prefs en viewContract().
+    private ViewModeContract viewContract;
+
     private Handler hudHandler;
     private Runnable hudUpdater;
 
@@ -1054,7 +1062,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                             gameEngine.reloadState();
                             loadGameState();
                             if (gameRenderer != null) gameRenderer.noteRomLoaded();
-                            applyViewMode(true);
+                            showView(viewContract().onRomLoaded());
                             if (startPanel != null) startPanel.setVisibility(View.GONE);
                         }
                         gameEngine.resume();
@@ -1367,7 +1375,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             // La intro manda desde el primer cuadro: base transparente
             // regenerada + vista a Juego.
             if (gameRenderer != null) gameRenderer.noteRomLoaded();
-            applyViewMode(true);
+            showView(viewContract().onRomLoaded());
             if (startPanel != null) {
                 startPanel.setVisibility(View.GONE);
             }
@@ -1399,8 +1407,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (romPath != null && startPanel != null) {
             startPanel.setVisibility(View.GONE);
         }
-        // Vista inicial: Juego opaco con ROM (intro intacta), Mapa sin ROM.
-        if (gameRenderer != null) gameRenderer.setPpuFullscreen(currentViewMode());
+        // Vista inicial segun contrato (019 slice 4): manual blindado
+        // restaura Juego; en auto, Juego con ROM (intro intacta) y
+        // Mapa sin ROM, hasta que el estado del emulador mande.
+        if (gameRenderer != null) {
+            gameRenderer.setPpuFullscreen(viewContract().shownFull());
+        }
         String mode = getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE)
                 .getString("control_mode", "gps");
         if ("sofa".equals(mode)) {
@@ -1785,7 +1797,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         View tvView = findViewById(R.id.tv_opt_view);
         if (tvView instanceof TextView) {
-            ((TextView) tvView).setText(currentViewMode() ? "Vista: Juego" : "Vista: Mapa");
+            ViewModeContract vc = viewContract();
+            ((TextView) tvView).setText(vc.isManual()
+                    ? "Vista: Juego (manual)"
+                    : (vc.shownFull() ? "Vista: Juego (auto)" : "Vista: Mapa (auto)"));
         }
         TextView tvAnchor = findViewById(R.id.tv_opt_anchor);
         if (tvAnchor != null) {
@@ -1799,32 +1814,58 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     /**
-     * Vista Juego/Mapa (engrane, cromo UI): con ROM, Juego opaco por defecto
-     * para la intro intacta; sin ROM, Mapa. La elecciÃ³n persiste en prefs y
-     * el paso a Mapa es manual (sin autodetecciÃ³n por flags: 5c pendiente).
+     * Spec 019, slice 4 (M10): contrato de modo de vista. La eleccion
+     * manual/auto persiste en prefs ("view_mode_manual" +
+     * "view_ppu_full", la vista elegida al conmutar); sin eleccion
+     * guardada manda el modo auto (la pref vieja "view_ppu_full" la
+     * pisaban las transiciones automaticas, asi que no sirve de
+     * migracion fiable: quien quiera el blindaje lo elige una vez).
      */
-    private boolean currentViewMode() {
-        boolean def = gameEngine != null
-                && gameEngine.getSaveManager().getRomPath() != null;
-        try {
-            return onboardPrefs().getBoolean("view_ppu_full", def);
-        } catch (Throwable t) {
-            return def;
+    private ViewModeContract viewContract() {
+        if (viewContract == null) {
+            boolean manual = false;
+            try {
+                manual = onboardPrefs().getBoolean("view_mode_manual", false);
+            } catch (Throwable ignored) {
+            }
+            boolean romLoaded = gameEngine != null
+                    && gameEngine.getSaveManager().getRomPath() != null;
+            viewContract = ViewModeContract.restored(manual, romLoaded);
         }
+        return viewContract;
     }
 
-    private void applyViewMode(boolean full) {
-        // No forzar Vista: Juego si no hay ROM cargada
-        if (full && (gameEngine == null || gameEngine.getSaveManager().getRomPath() == null)) {
-            Log.w("GameEngine", "applyViewMode(true) ignorado: sin ROM cargada");
-            return;
-        }
-        try {
-            onboardPrefs().edit().putBoolean("view_ppu_full", full).apply();
-        } catch (Throwable ignored) {
-        }
+    /** Aplica al renderer la vista decidida por el contrato (sin persistir). */
+    private void showView(Boolean full) {
+        if (full == null) return;
         if (gameRenderer != null) gameRenderer.setPpuFullscreen(full);
         paintOverlayStatus();
+    }
+
+    /**
+     * El jugador pulsa el conmutador de vista (engrane): desde el mapa
+     * entra en emulador manual blindado; desde el emulador vuelve al
+     * mapa en modo auto. Es la unica via de salir del blindaje y la
+     * unica que persiste la eleccion.
+     */
+    private void onPlayerViewToggle() {
+        ViewModeContract vc = viewContract();
+        if (!vc.shownFull()
+                && (gameEngine == null
+                        || gameEngine.getSaveManager().getRomPath() == null)) {
+            Log.w("GameEngine", "Vista Juego ignorada: sin ROM cargada");
+            return;
+        }
+        Boolean full = vc.onPlayerToggle();
+        try {
+            onboardPrefs().edit()
+                    .putBoolean("view_mode_manual", vc.isManual())
+                    .putBoolean("view_ppu_full", full)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        Log.i("GameEngine", "019 modo de vista elegido: " + vc.mode());
+        showView(full);
     }
 
     /** Repinta la linea del engrane si esta visible (callbacks OSM llegan en worker). */
@@ -2242,7 +2283,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         findViewById(R.id.tv_opt_view).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                applyViewMode(!currentViewMode());
+                onPlayerViewToggle();
             }
         });
         findViewById(R.id.tv_opt_anchor).setOnClickListener(new View.OnClickListener() {
@@ -3315,7 +3356,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 public void run() {
                     try {
                         showBlockMessage("¡Criatura salvaje #" + species + " Nivel " + level + "!");
-                        applyViewMode(true);
+                        showView(viewContract().onWildEncounter());
                     } catch (Throwable t) {
                         Log.w("GameEngine", "Auto-switch batalla omitido", t);
                     }
@@ -3325,22 +3366,15 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         @Override
         public void onEmulatorStateChanged(final GameEngine.EmulatorState newState) {
-            // Spec 016, slice 4: la UI reacciona sola al estado del emulador.
-            // Ya llega en el hilo principal (GameEngine lo publica ahi).
-            // BATTLE -> pantalla completa; MAP -> mapa real; INTRO/BOOT no
-            // abren el mapa aun; MENU/PAUSE no cambian la vista.
+            // Spec 016, slice 4 + 019 slice 4 (M10): en modo auto la UI
+            // reacciona sola al estado del emulador; en manual blindado
+            // no cambia la vista. Ya llega en el hilo principal.
             if (newState == null) return;
             Log.i("GameEngine", "016 estado emulador: " + newState);
-            switch (newState) {
-                case BATTLE:
-                    applyViewMode(true);
-                    break;
-                case MAP:
-                    applyViewMode(false);
-                    break;
-                default:
-                    break;
-            }
+            // Spec 019, slice 4 (M10): en modo emulador manual blindado
+            // el contrato devuelve null y la vista no cambia; en auto,
+            // BATTLE abre el emulador y MAP vuelve al mapa solo.
+            showView(viewContract().onEmulatorState(newState.ordinal()));
         }
 
         @Override

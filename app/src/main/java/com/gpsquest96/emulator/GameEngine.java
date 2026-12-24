@@ -117,6 +117,18 @@ public class GameEngine {
     private int lastEvaluatedFixCount = -1;
     private RouteValidator.Validation lastValidation;
 
+    // Spec 019, slice 4 (M1/M2, auditoria de checkpoints): un nodo no
+    // se considera resuelto hasta que su checkpoint esta en disco. Si
+    // guardar falla, el progreso queda "pendiente de disco": no se
+    // anuncia la resolucion, no se evalua ningun fix nuevo encima y se
+    // reintenta en el siguiente fix (o al saltar/cambiar de ruta)
+    // hasta que el checkpoint quede escrito.
+    private boolean routeSavePending = false;
+    private final java.util.List<Integer> pendingResolvedNotify =
+            new java.util.ArrayList<Integer>();
+    private final java.util.List<Integer> pendingSkippedNotify =
+            new java.util.ArrayList<Integer>();
+
     // RULES.md Ã‚Â§6: throttle de clima (la bomba de frames corre a 4fps;
     // Open-Meteo no debe consultarse mÃƒÂ¡s de 1 vez por minuto).
     private static final long WEATHER_INTERVAL_MS = 60000;
@@ -528,11 +540,17 @@ public class GameEngine {
      */
     private void maybeAdvanceRoute() {
         if (routeProgress == null) return;
-        if (routeProgress.isFinished()) return;
         if (controlModeManager == null || emulatorBridge == null) return;
         int fixCount = controlModeManager.getRealFixCount();
         if (fixCount == lastEvaluatedFixCount) return; // sin fix nuevo
         lastEvaluatedFixCount = fixCount;
+        // 019 slice 4 (M1): checkpoint pendiente de disco manda sobre
+        // todo lo demas, incluso con la ruta terminada (el ultimo
+        // checkpoint tambien tiene que llegar a disco). Si el
+        // reintento falla, este fix no se evalua encima de un avance
+        // sin guardar; el siguiente fix lo reintenta y evalua fresco.
+        if (routeSavePending && !persistRouteProgress("reintento")) return;
+        if (routeProgress.isFinished()) return;
 
         double[] real = controlModeManager.getRealLocation();
         RouteValidator.RomSnapshot cur =
@@ -575,24 +593,71 @@ public class GameEngine {
 
         if (!outcome.changed) return;
         Log.i(TAG, outcome.formatLog());
+        // 019 slice 4 (M1): primero a disco, despues se anuncia. Si
+        // guardar falla, la resolucion queda en cola sin anunciar y
+        // persistRouteProgress reintentara en el siguiente fix.
+        if (outcome.resolvedIndex >= 0) {
+            pendingResolvedNotify.add(outcome.resolvedIndex);
+        }
+        persistRouteProgress(outcome.resolvedIndex >= 0
+                ? "checkpoint nodo " + outcome.resolvedIndex
+                : "cambio de posicion");
+    }
+
+    /**
+     * Spec 019, slice 4 (M1): escribe el progreso (checkpoints) a
+     * disco de forma atomica y, solo si queda escrito, anuncia las
+     * resoluciones/saltos en cola. Sin archivo (ruta sin destino) el
+     * progreso es solo de sesion y se anuncia igual, como antes.
+     *
+     * @return true si el progreso quedo en disco (o no hay archivo)
+     */
+    private synchronized boolean persistRouteProgress(String why) {
+        if (routeProgress == null) return true;
         if (routeProgressFile != null) {
             try {
                 routeProgress.save(routeProgressFile);
             } catch (java.io.IOException e) {
-                Log.w(TAG, "No se pudo guardar el progreso de la ruta", e);
+                routeSavePending = true;
+                Log.w(TAG, "019 checkpoint NO en disco (" + why
+                        + "); se reintenta en el siguiente fix", e);
+                return false;
             }
+            Log.i(TAG, "019 checkpoint en disco (" + why + "): pos="
+                    + routeProgress.getPosition() + " resueltos="
+                    + routeProgress.resolvedCount() + " saltados="
+                    + routeProgress.skippedCount());
         }
-        if (outcome.resolvedIndex >= 0 && listener != null) {
-            final int resolvedIndex = outcome.resolvedIndex;
+        routeSavePending = false;
+        flushRouteNotifications();
+        return true;
+    }
+
+    /** Anuncia en el hilo principal lo que ya quedo en disco (M1). */
+    private void flushRouteNotifications() {
+        if (listener == null) {
+            pendingResolvedNotify.clear();
+            pendingSkippedNotify.clear();
+            return;
+        }
+        for (final Integer index : pendingResolvedNotify) {
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (listener != null) {
-                        listener.onRouteNodeResolved(resolvedIndex);
-                    }
+                    if (listener != null) listener.onRouteNodeResolved(index);
                 }
             });
         }
+        pendingResolvedNotify.clear();
+        for (final Integer index : pendingSkippedNotify) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) listener.onRouteNodeSkipped(index);
+                }
+            });
+        }
+        pendingSkippedNotify.clear();
     }
 
     /**
@@ -605,6 +670,13 @@ public class GameEngine {
      * nunca se aplica a medias).
      */
     public void setRoute(Route route) {
+        // 019 slice 4 (M1): antes de soltar o cambiar la ruta, un
+        // checkpoint pendiente de disco se intenta escribir una vez
+        // mas; si ni asi entra, queda en el log y no se finge guardado.
+        if (routeSavePending) persistRouteProgress("cambio de ruta");
+        pendingResolvedNotify.clear();
+        pendingSkippedNotify.clear();
+        routeSavePending = false;
         if (route == null) {
             routeProgress = null;
             routeProgressFile = null;
@@ -623,10 +695,16 @@ public class GameEngine {
         }
         routeProgress = (loaded != null) ? loaded : new RouteProgress(route);
         lastRomSnapshot = null;
-        lastEvaluatedFixCount = -1;
+        // 019 slice 4 (M1/M2): la restauracion es total y anterior a
+        // evaluar ningun fix. Los fixes que ya existian antes de
+        // restaurar no se evaluan contra el progreso recien cargado;
+        // la evaluacion se reanuda en el siguiente fix nuevo.
+        lastEvaluatedFixCount = (controlModeManager != null)
+                ? controlModeManager.getRealFixCount() : -1;
         lastValidation = null;
         Log.i(TAG, "Ruta activa: " + route.romKey + " · " + route.nodes.size()
-                + " nodos · " + routeProgress.toString());
+                + " nodos · " + routeProgress.toString()
+                + (loaded != null ? " · checkpoints restaurados de disco" : ""));
     }
 
     /** Spec 004, slice 4: progreso de la ruta activa, o null si no hay. */
@@ -649,24 +727,11 @@ public class GameEngine {
         RouteProgress.SkipOutcome outcome = routeProgress.skip(index);
         if (!outcome.isOk()) return outcome;
         Log.i(TAG, outcome.formatLog());
-        if (routeProgressFile != null) {
-            try {
-                routeProgress.save(routeProgressFile);
-            } catch (java.io.IOException e) {
-                Log.w(TAG, "No se pudo guardar el progreso de la ruta", e);
-            }
-        }
-        if (listener != null) {
-            final int skippedIndex = outcome.skippedIndex;
-            mainHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    if (listener != null) {
-                        listener.onRouteNodeSkipped(skippedIndex);
-                    }
-                }
-            });
-        }
+        // 019 slice 4 (M1): el salto tambien se escribe antes de
+        // anunciarse; si guardar falla queda pendiente de disco y se
+        // reintenta en el siguiente fix, sin fingir que ya esta.
+        pendingSkippedNotify.add(outcome.skippedIndex);
+        persistRouteProgress("salto nodo " + outcome.skippedIndex);
         return outcome;
     }
 
