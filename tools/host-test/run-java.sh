@@ -42,6 +42,7 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/PathFollower.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/UnstuckHandler.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/BearingDriver.java" \
+    "$ROOT/app/src/main/java/com/gpsquest96/route/HiddenRoutePlanner.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/route/SafeModeGuard.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/ui/ViewModeContract.java" \
     "$ROOT/app/src/main/java/com/gpsquest96/ui/ControlsPolicy.java" \
@@ -71,6 +72,7 @@ $JAVAC -encoding UTF-8 -cp "$JSON_JAR" -d "$OUT" \
     "$ROOT/tools/host-test/java/test/hosttest/PathFollowerHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/UnstuckHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/BearingDriverHostTest.java" \
+    "$ROOT/tools/host-test/java/test/hosttest/HiddenRoutePlannerHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/SafeModeHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/ModeContractHostTest.java" \
     "$ROOT/tools/host-test/java/test/hosttest/ControlsPolicyHostTest.java" \
@@ -100,6 +102,7 @@ $JAVA -cp "$CP" hosttest.PathfinderHostTest
 $JAVA -cp "$CP" hosttest.PathFollowerHostTest
 $JAVA -cp "$CP" hosttest.UnstuckHostTest
 $JAVA -cp "$CP" hosttest.BearingDriverHostTest
+$JAVA -cp "$CP" hosttest.HiddenRoutePlannerHostTest
 $JAVA -cp "$CP" hosttest.SafeModeHostTest
 $JAVA -cp "$CP" hosttest.ModeContractHostTest
 $JAVA -cp "$CP" hosttest.ControlsPolicyHostTest

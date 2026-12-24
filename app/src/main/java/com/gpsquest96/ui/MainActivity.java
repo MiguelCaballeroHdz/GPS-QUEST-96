@@ -55,6 +55,7 @@ import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.BearingDriver;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.UnstuckHandler;
@@ -2779,6 +2780,26 @@ public class MainActivity extends Activity implements SensorEventListener {
         // exista, este fallback se retira (spec 021, R1/R6).
         // Encargo calle 12 dic: en pausa segura el conductor por
         // rumbo vuelve a mandar (locomoción libre, ruta pausada).
+        // Ruta oculta (opcion 1 de Miguel): en caminata libre el
+        // destino de borde/salida por rumbo+Meta manda por pasos
+        // reales; solo sin rejilla/salida (declarado en log/HUD) o en
+        // pausa segura/evento conduce el fallback por rumbo.
+        if (gameEngine != null && speedMs > 0.5f
+                && !gameEngine.isSafeModePaused()
+                && !emulatorNeedsInput()) {
+            float bearingNow = derivedBearingDeg(fix);
+            float metaBearing = Float.NaN;
+            NextPointGuide guide = gameEngine.getNextPointGuide();
+            RouteNode node = guide != null ? guide.nextNode() : null;
+            if (node != null) {
+                metaBearing = HiddenRoutePlanner.initialBearingDeg(
+                        fix.getLatitude(), fix.getLongitude(),
+                        node.lat, node.lon);
+            }
+            float desired = HiddenRoutePlanner.desiredBearingDeg(
+                    !Float.isNaN(bearingNow), bearingNow, metaBearing);
+            gameEngine.ensureHiddenRoute(desired);
+        }
         boolean fallbackDrives = gameEngine == null || !gameEngine.hasActivePath()
                 || gameEngine.isSafeModePaused();
         if (gameRenderer != null && speedMs > 0.5f) {
@@ -2885,7 +2906,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         tvBearingIndicator.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (!visible) return;
         Pathfinder.Direction retained = bearingDriver.retainedDirection();
-        if (bearingDriver.isPaused()) {
+        String hidden = gameEngine.hiddenRouteStatus();
+        if (hidden != null && hidden.contains("fallback")) {
+            tvBearingIndicator.setText("Ruta oculta: " + hidden);
+        } else if (bearingDriver.isPaused()) {
             tvBearingIndicator.setText("Rumbo: pausa (atasco)");
         } else if (retained == null) {
             tvBearingIndicator.setText("Rumbo: —");

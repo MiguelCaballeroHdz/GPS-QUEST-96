@@ -266,8 +266,16 @@ public final class IllustratedMap {
     // la posición en el mapa, nunca de una brújula.
     // ═══════════════════════════════════════════════════════
 
-    /** Borde interior (NDC) donde se pega el marcador fuera de pantalla. */
-    public static final float EDGE_INSET_NDC = 0.90f;
+    /**
+     * Borde interior (NDC) donde se pega el marcador fuera de
+     * pantalla. 0.82 (antes 0.90): a 3.7 km el disco quedaba bajo el
+     * HUD/controles segun el lado (video 2026-12-23); menos pegado
+     * al borde y mas grande, con pulso, dentro de la spec 022.
+     */
+    public static final float EDGE_INSET_NDC = 0.82f;
+
+    /** Radio vertical (NDC) del disco de borde. */
+    public static final float EDGE_DISC_RY_NDC = 0.052f;
 
     /** Segmentos del anillo de geovalla del marcador. */
     public static final int NEXT_RING_SEGMENTS = 32;
@@ -356,12 +364,51 @@ public final class IllustratedMap {
      */
     public static float[] buildEdgeMarkerVerts(float ndcX, float ndcY,
             float aspect) {
+        return buildEdgeMarkerVerts(ndcX, ndcY, aspect, 0f);
+    }
+
+    /**
+     * Marcador de borde con pulso (opcion 1 de Miguel): anillo
+     * magenta que nace en el disco y se apaga al crecer con
+     * {@code pulsePhase} (0..1), igual que el disco en pantalla,
+     * para que a kilometros se localice de un vistazo sin flecha.
+     */
+    public static float[] buildEdgeMarkerVerts(float ndcX, float ndcY,
+            float aspect, float pulsePhase) {
         Tris tris = new Tris();
-        float ry = 0.038f;
+        float phase = pulsePhase - (float) Math.floor(pulsePhase);
+        float ry = EDGE_DISC_RY_NDC;
         float rx = ry * aspect;
+        float pulseScale = 1.5f + phase * 1.3f;
+        float[] pulse = {C_NEXT[0], C_NEXT[1], C_NEXT[2],
+                0.55f * (1f - phase)};
+        addRingNdc(tris, ndcX, ndcY, rx * pulseScale, ry * pulseScale,
+                0.012f * aspect, 0.012f, pulse);
         addDiscNdc(tris, ndcX, ndcY, rx * 1.35f, ry * 1.35f, C_NEXT_RING);
         addDiscNdc(tris, ndcX, ndcY, rx, ry, C_NEXT);
         return tris.toArray();
+    }
+
+    /** Corona eliptica en NDC (pulso del marcador de borde). */
+    static void addRingNdc(Tris tris, float cx, float cy,
+            float rx, float ry, float widthX, float widthY,
+            float[] color) {
+        int segments = DISC_SEGMENTS * 2;
+        double step = 2.0 * Math.PI / segments;
+        for (int i = 0; i < segments; i++) {
+            double a0 = i * step;
+            double a1 = (i + 1) * step;
+            tris.quad(
+                    cx + (float) Math.cos(a0) * (rx - widthX / 2f),
+                    cy + (float) Math.sin(a0) * (ry - widthY / 2f),
+                    cx + (float) Math.cos(a0) * (rx + widthX / 2f),
+                    cy + (float) Math.sin(a0) * (ry + widthY / 2f),
+                    cx + (float) Math.cos(a1) * (rx + widthX / 2f),
+                    cy + (float) Math.sin(a1) * (ry + widthY / 2f),
+                    cx + (float) Math.cos(a1) * (rx - widthX / 2f),
+                    cy + (float) Math.sin(a1) * (ry - widthY / 2f),
+                    color);
+        }
     }
 
     /** Anillo (corona) de radio {@code r} y grosor {@code widthM}. */

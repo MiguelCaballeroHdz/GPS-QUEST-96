@@ -21,6 +21,195 @@ siempre (decisión 2026-11-10).
 
 ## Estado actual (2026-12-23)
 
+- **Ruta oculta opcion 1 implementada (2026-12-23, eleccion de
+  Miguel relay Saul; PR #47 apilado sobre el #46, fila
+  #14 -> ... -> #45 -> #46 -> #47):** clase pura nueva
+  `HiddenRoutePlanner` (un BFS sobre `CollisionGrid` elige destino
+  oculto de borde/salida en la direccion rumbo GPS 0.65 + Meta
+  0.35, penaliza desvio lateral, premia borde; direcciones
+  consumidas un paso real = una casilla por `PathFollower`, sin
+  dibujar camino ni flecha en el mapa de ciudad).
+  `GameEngine.ensureHiddenRoute` recalcula solo por eventos (sin
+  ruta, cambio de mapa, giro sostenido >=45 grados en 2 syncs, fin
+  de ruta) y el atasco de 3 s recalcula excluyendo la casilla
+  bloqueada, sin perpendicular ciega; cero costo por frame en
+  regimen. Sin rejilla o sin salida: fallback por rumbo declarado
+  en log/HUD («Ruta oculta: sin rejilla/sin salida (fallback por
+  rumbo)»), nunca ruta inventada (M4); destino del jugador (M5),
+  pausa segura y eventos no se pisan. El commit congelado
+  `97e4c40` no entro tal cual: su arreglo del reloj R3 quedo
+  rehecho y revisado dentro de este tramo y `BearingDriver` es
+  solo el fallback declarado. Disco de borde spec 022: borde
+  interior 0.90 -> 0.82 NDC, disco ry 0.038 -> 0.052 y anillo de
+  pulso con la fase de 1600 ms del disco en pantalla, sin flecha.
+  Verificado: espejo Python del planificador en laberinto 9x7
+  (destino borde NE en 28 pasos sin atravesar paredes, recalculo
+  evitando la casilla bloqueada, sin destino mirando fuera) y
+  host test nuevo `HiddenRoutePlannerHostTest` registrado en
+  `run-java.sh`/`.ps1`, `IllustratedMapHostTest` crece con
+  borde/disco/pulso; sin JDK en la VM la suite Java no se afirma
+  corrida aqui. Sin cambios Gradle ni recursos. NO probado en
+  PC/POCO: la rejilla real depende del volcado 005 y si el mapa
+  no la trae se vera el fallback declarado. Gate que cierra
+  (Miguel): video continuo desde el mismo punto, GPS Real sin
+  tocar pantalla, salir de la zona a otra area sin regresar por
+  sus pasos, captura casilla/mapa inicio/salida + log de ruta, y
+  con Meta >1 km captura del disco de borde con pulso hacia el
+  punto; fusion en orden por Miguel tras el gate. Candado
+  retirado al cerrar este tramo.
+
+- **Diagnóstico Vista Juego, video de Miguel 2026-12-23 15:07
+  (build #45 `0075a84` en su POCO; convive con el gate Modo Sofá
+  PASA completo de ese día, no lo borra):** jaló pasos 111→777,
+  Meta 3.9→3.7 km, rumbo cambia, dos combates completos con
+  controles y regreso al mapa. NO cerró: (1) avatar pegado contra
+  árboles/NPC largos tramos con pasos subiendo; (2) punto siguiente
+  resaltado no visible en el mapa con Meta a 3.7 km. Diagnóstico
+  con código leído en la punta #45, sin afirmar probado lo no visto
+  en el video:
+  1. **Avatar pegado — defecto de código + diseño que se comunica
+     mal.** Los pasos son podómetro hardware independiente
+     (`MainActivity.onSensorChanged`, TYPE_STEP_COUNTER): suben
+     camine el avatar o no; no prueban avance del sprite. El avatar
+     de Vista Juego solo se mueve si la cruceta que presiona
+     `BearingDriver` (fallback por rumbo, tick 1/s desde
+     `syncAvatarToRealGps`, velocidad >0.5 m/s) vence la colisión
+     ROM de árboles/NPC; no hay ruta ni deslizamiento en fallback
+     (la rejilla 005 sigue sin pinnar). Defecto encontrado y
+     corregido en este tramo: `BearingDriver.adopt()` reiniciaba
+     el reloj de atasco R3 en cada adopción de cardinal por
+     histéresis; con el rumbo urbano oscilando tras una frontera
+     (adoptar cada 1-2 syncs, «el rumbo cambia» del video) el
+     anti-atasco de 3 s de inmovilidad ROM nunca disparaba y la
+     cardinal retenida empujaba contra el obstáculo sin corrección.
+     Ahora adoptar no reinicia ese reloj (la adopción inicial sí
+     arranca su ventana); host test nuevo «esquina» en
+     Evidencia adicional de Miguel (relay Saul 2026-12-23):
+     «solo estamos chocando contra las mismas paredes, todas las
+     pruebas que tenemos en video son en el mismo punto por que no
+     logramos hacer salir de ahi con el modo mapa». El modo mapa
+     no lo saca por desacople confirmado en código: la vista
+     (ViewModeContract/GameRenderer.ppuFullscreen) solo decide qué
+     se dibuja; la posición en tiles es estado de la ROM y nadie
+     la reubica al cambiar de vista ni al moverse el GPS. La
+     posición GPS/mapa (ControlModeManager) y la casilla ROM son
+     dos mundos sin puente de reubicación: al volver a Vista Juego
+     el sprite sigue en el mismo tile atrapado. En Sofá el
+     joystick mueve la posición simulada del mapa y alimenta la
+     cruceta, pero en GPS Real caminando no hay ningún mecanismo
+     que saque al sprite de su zona: el conductor por rumbo solo
+     empuja cardinales contra la colisión.
+     **Desatasco simple DESCARTADO por Miguel (2026-12-23, relay
+     Saul):** girar/perpendicular y reubicar dirección produce
+     ping-pong entre paredes (camina en sentido contrario hasta
+     la otra pared y regresa por sus pasos en bucle); el juego es
+     laberinto con entrada y salida (orilla, ladito, callejón,
+     túnel). Queda expirada por nombre la propuesta anterior de
+     este diagnóstico «reintentar la otra perpendicular cada N s»
+     y también la pausa hasta giro ≥45° como salida: ninguna de
+     las dos se implementa.
+     **FRENO de Miguel antes de código (2026-12-23, relay Saul):**
+     «Antes de que takamura escriba el código / Necesito saber
+     que va implementar / Cómo lo va implementar / Opciones
+     alternas / Tiempo de trabajo». Ninguna línea nueva se
+     implementa hasta que Miguel elija opción. El commit de
+     código ya empujado en esta rama antes del freno
+     (`97e4c40`, reloj de atasco R3 + host test) queda congelado
+     sin mover: Miguel decide si entra, se descarta o se rehace
+     dentro de la opción elegida; no se fusiona nada por él.
+     **Propuesta: ruta oculta en Vista Juego (sin dibujarla).**
+     La infraestructura ya existe y está sin conectar:
+     `CollisionGrid` (rejilla de colisión nativa por mapa, hasta
+     256x256 casillas, 1 byte por casilla),
+     `Pathfinder.findPath` (BFS puro host-testeable; los mapas
+     son pequeños, A* no aporta según su propio diseño),
+     `PathFollower` (un paso real = una dirección, anti-atasco
+     propio) y `GameEngine.setPathDestination`, que nadie llama
+     hoy en caminata libre: por eso manda el fallback por rumbo.
+     Diseño: al caminar en GPS Real, elegir destino oculto =
+     casilla transitable de borde/salida del mapa actual en la
+     dirección que combinan rumbo GPS y Meta siguiente, calcular
+     BFS sobre la rejilla y consumir direcciones con pasos reales
+     sin pintar camino ni flecha; recalcular solo al cambiar de
+     mapa, al girar el rumbo ≥45° sostenido, al agotarse la ruta
+     o al atascarse 3 s. En el mapa de ciudad nada cambia: el
+     jugador elige la calle, sin camino fijo visible ni flecha
+     principal; la ruta oculta solo atraviesa el laberinto de
+     tiles en sentido correcto. Costo desde el código real:
+     rejilla típica de mapa ROM pequeña (decenas de casillas por
+     lado; techo 256x256 = 65.536 casillas), BFS O(casillas) con
+     arreglo de padres int[w*h] — en el techo ~256 KB
+     transitorios y un barrido único por recálculo, no por frame;
+     recálculo acotado a eventos (mapa/giro/fin/atasco),
+     presupuesto por frame cero en régimen porque PathFollower
+     solo entrega una dirección por paso real. Riesgo honesto: si
+     la rejilla nativa no está disponible para el mapa actual
+     (spec 005 pendiente) o devuelve null, no hay ruta y se cae
+     al fallback actual declarándolo en log/HUD, nunca ruta
+     inventada (M4).
+     Opciones para Miguel (una recomendación):
+     A) **Ruta oculta completa sobre la infraestructura 019**
+     (recomendada): conectar destino oculto por rumbo+Meta,
+     BFS existente, recálculo por eventos, log de ruta/atasco
+     para la hoja. Tiempo estimado: 1 revista de implementación
+     + host tests, build y gate en su ventana. Cierra el
+     ping-pong por diseño: la ruta sale por la entrada/salida
+     real del laberinto.
+     B) **Ruta oculta mínima solo anti-atasco:** fallback por
+     rumbo como hoy y, al atascarse 3 s, BFS corto hasta la
+     casilla transitable más cercana en dirección del rumbo
+     (salir de la esquina), luego volver al fallback. Más
+     simple, pero puede re-atascarse en la siguiente pared y
+     no garantiza salir de la zona. Tiempo: media revista +
+     host tests. No es ping-pong ciego porque el BFS conoce
+     la colisión, pero es parche, no travesía.
+     C) **Reubicar el sprite al entrar a Vista Juego** según
+     posición GPS/mapa (puente de desacople): teletransporte
+     declarado a casilla transitable cercana. Rompe la
+     continuidad del juego y la regla anti-teletransporte del
+     avatar; no recomendada. Tiempo: 1 revista + riesgo de
+     estado ROM.
+     La cámara no es la causa: Vista Juego es la PPU de la ROM,
+     que sigue al sprite; si el sprite no cambia de casilla, la
+     vista no avanza aunque el GPS sí.
+  2. **Punto no visible a 3.7 km — diseño esperado mal comunicado,
+     sin defecto de dibujo encontrado.** El marcador de borde sí
+     existe y sí se dibuja en GPS Real: `refreshNextPoint` publica
+     el nodo cada tick del HUD (la etiqueta «Meta: 3.7 km» del
+     video prueba guía y nodo vivos), `GameRenderer.onDrawFrame`
+     lo pasa al mapa por frame e `IllustratedMapRenderer.
+     drawNextPoint` pega el disco al borde interior NDC 0.90 en la
+     dirección del punto cuando cae fuera de pantalla
+     (`clampToEdge` radial, spec 022: sin flecha). Lo que el diseño
+     no da: el disco de borde es estático (sin el pulso del disco
+     en pantalla), chico (ry 0.038 NDC) y a 0.90 puede quedar bajo
+     el HUD/controles según el lado; en video se pierde. No es
+     zoom: a 3.7 km ningún zoom 0.5x-4x mete el punto en pantalla.
+     Opciones para Miguel, sin decidirlas aquí: A) disco de borde
+     con pulso, más grande y con inset menor para salir de bajo
+     el HUD (recomendada: dentro de la 022 ya aprobada, sin
+     flecha); B) flecha de borde hacia el punto (la 022 la
+     descartó por rumbo que se congela; esta saldría de la
+     proyección del mapa, no de brújula); C) zoom automático
+     hasta incluir el punto (a 3.7 km el mapa se vuelve ilegible;
+     no recomendada).
+  - Verificado y cómo: lectura de código en la punta #45
+    (`BearingDriver`, `MainActivity.syncAvatarToRealGps`/
+    `refreshNextPoint`, `IllustratedMap.clampToEdge`/
+    `buildEdgeMarkerVerts`, `IllustratedMapRenderer.drawNextPoint`,
+    specs 021/022 y este MAPA completo); escenario «esquina»
+    reproducido con espejo en Python de la lógica NORMAL/R3
+    (viejo: PRESS alternando sin liberar; corregido: RELEASE a
+    los 3 s con despertar 3300; liberación caduca sigue adoptando
+    el rumbo actual). Sin JDK en la VM: la suite Java no se afirma
+    corrida aquí; corre en la PC de Miguel/opencode con el build.
+  - NO probado: nada en PC ni POCO de este tramo; el video no
+    muestra el indicador «Rumbo:» durante el atasco ni el lado del
+    borde donde debía caer el disco, así que la pausa R3 como
+    causa del tramo largo y el disco bajo HUD quedan como causas
+    probables, no hechos. Gate de calle sigue abierto: Vista
+    Juego no está cerrada.
+
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
   #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45.
@@ -249,7 +438,7 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: diagnóstico de precisión 022 cerrado en punto seguro el 2026-12-23; fila #14→#45, punta de código el tramo #45 sobre el #44.)
+(Sin candado: diagnóstico Vista Juego del video 2026-12-23 cerrado en punto seguro el 2026-12-23; fila #14→#45→este tramo, punta de código este tramo sobre el #45.)
 
 ## Siguiente paso
 
@@ -912,6 +1101,30 @@ Formato de cada reporte:
   distancia en vivo y la geovalla en calle quedan sin verificar
   hasta su gate.
 
+### 2026-12-23 — segundo agente (Takamura, diagnóstico Vista Juego)
+- Hecho: diagnóstico de los dos puntos del video 15:07 sobre el
+  #45 (ver Estado actual): corrección pequeña de código en
+  `BearingDriver.adopt()` + host test «esquina»; opciones de
+  producto (pausa R3 y disco de borde) especificadas sin
+  decidirlas. Rama apilada sobre el #45, candado puesto al
+  arrancar y retirado en este cierre.
+- Verificado (y cómo): código leído en la punta #45 y espejo
+  Python del escenario (viejo no libera, corregido libera a los
+  3 s; stale intacto). Sin JDK en VM: suite Java no corrida aquí.
+- Pendiente: decisión de Miguel en las dos opciones (tarjeta por
+  Saul al chat de equipo); build en su PC e instalación en POCO
+  de esta punta; prueba que cierra cada punto: (1) criterio reforzado de
+  Miguel: salir de la zona atrapada y avanzar a otra área
+  siguiendo la ruta oculta en sentido correcto sin regresar por
+  sus pasos — video continuo desde el mismo punto de las
+  pruebas, captura de casilla/mapa ROM al inicio y al salir a
+  otra área y log de ruta (destino oculto, recálculos, atascos);
+  desatascarse en el sitio no cierra; (2) con Meta >1 km, captura
+  del mapa completo — debe localizarse el disco magenta de borde
+  en el lado hacia el punto; si queda bajo HUD, anotar el lado.
+- No probado: PC/POCO de este tramo; causa exacta del tramo largo
+  del video (oscilación vs pausa R3) sin el indicador en cuadro.
+
 ## Notas de revisión
 
 Miguel y el agente principal dejan aquí, con fecha, la revisión de cada
@@ -940,3 +1153,4 @@ Formato de cada nota:
   8. **Save state desde el menú del emulador con reanudación automática** al abrir el juego, sin pasar por la intro cada vez.
 - Lo que SÍ funciona (no romper): dos combates reales completos en GPS Real, encuentro a pantalla completa caminando, guardado real, Modo Sofá con joystick, mapa pergamino con POI.
 - Siguiente encargo (orden): 1) controles automáticos en combate/eventos; 2) CAMBIAR MODO forzable + Modo Seguro que no congele (diagnóstico primero, en el reporte); 3) pasos/clima; 4) caché de mapa; 5) menú unificado + save state con reanudación; 6) transición de encuentro. Rama + PR por cambio lógico, sin afirmar probado lo no probado en PC/POCO. Criterios 6/8/9/10 y volcado 005 siguen pendientes de Miguel.
+

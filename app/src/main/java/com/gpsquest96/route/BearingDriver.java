@@ -7,6 +7,13 @@ package com.gpsquest96.route;
  * (R1): cuando la 005 pinne la rejilla, el camino de la 019 sera el
  * unico conductor y este fallback se retira (R6).
  * <p>
+ * Revision 2026-12-23 (opcion 1 de Miguel): el arreglo del reloj
+ * de atasco que nacio en el commit congelado 97e4c40 se rehace e
+ * integra revisado aqui, no entra tal cual: adoptar cardinal por
+ * histeresis no reinicia el reloj R3, y este conductor queda solo
+ * como fallback declarado cuando la ruta oculta no tiene rejilla o
+ * salida; con ruta oculta activa no pisa la cruceta.
+ * <p>
  * Java puro, sin Android, estilo {@link UnstuckHandler}: aqui solo
  * se decide; el cableado con la cruceta vive en MainActivity, que
  * alimenta un tick por sync (1 s) con el rumbo del fix, si hay
@@ -340,12 +347,21 @@ public final class BearingDriver {
         return Output.press(current);
     }
 
-    /** Adopta una cardinal nueva: su ventana de atasco arranca ahora. */
+    /**
+     * Adopta una cardinal nueva por histeresis. NO reinicia el reloj
+     * de atasco: ese reloj mide la inmovilidad ROM, no la edad de la
+     * cardinal. Reiniciarlo aqui dejaba el anti-atasco sin disparar
+     * cuando el rumbo urbano oscilaba tras una frontera (adoptar
+     * cada 1-2 syncs contra arboles/NPC, video 2026-12-23): la
+     * posicion ROM quieta 3 s con movimiento real dispara R3 aunque
+     * la cardinal retenida haya cambiado en el camino. La adopcion
+     * inicial (current == null: arranque, liberacion caduca, pausa
+     * despertada) si arranca su ventana en tick().
+     */
     private void adopt(Pathfinder.Direction candidate, boolean romValid, long nowMs) {
         current = candidate;
         pending = null;
         pendingCount = 0;
-        if (romValid) lastRomMoveMs = nowMs;
     }
 
     /**
@@ -464,3 +480,4 @@ public final class BearingDriver {
         return d > 180f ? 360f - d : d;
     }
 }
+

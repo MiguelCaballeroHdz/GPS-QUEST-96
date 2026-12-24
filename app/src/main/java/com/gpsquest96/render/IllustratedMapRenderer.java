@@ -305,8 +305,9 @@ public class IllustratedMapRenderer {
         } else {
             float[] edge = IllustratedMap.clampToEdge(ndc[0], ndc[1]);
             float aspect = (float) h / (float) w;
+            float phase = (System.currentTimeMillis() % 1600L) / 1600f;
             float[] verts = IllustratedMap.buildEdgeMarkerVerts(
-                    edge[0], edge[1], aspect);
+                    edge[0], edge[1], aspect, phase);
             if (!uploadNext(verts)) return;
             GLES20.glUniform2f(scaleLoc, 1f, 1f);
             GLES20.glUniform2f(offsetLoc, 0f, 0f);
