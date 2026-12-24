@@ -7,6 +7,7 @@ import android.util.Log;
 
 import com.gpsquest96.bluetooth.AccessoryGattService;
 import com.gpsquest96.gps.GeofenceManager;
+import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.CollisionGrid;
@@ -18,6 +19,7 @@ import com.gpsquest96.route.RouteFormatException;
 import com.gpsquest96.route.RouteNode;
 import com.gpsquest96.route.RouteProgress;
 import com.gpsquest96.route.RouteValidator;
+import com.gpsquest96.route.SafeModeGuard;
 import com.gpsquest96.route.UnstuckHandler;
 import com.gpsquest96.emulator.core.EmulationPipeline;
 
@@ -94,6 +96,14 @@ public class GameEngine {
     // handler lleva el enfriamiento del botón; el auto-desatorar se
     // decide en consumePathStep con la señal del PathFollower.
     private final UnstuckHandler unstuckHandler = new UnstuckHandler();
+
+    // Spec 019, slice 3: Modo Seguro en runtime (M9). La guarda lleva el
+    // estado (pausado o no, con histéresis); la evalúa MainActivity en
+    // cada fix con los datos OSM ya en memoria y avisa aquí. El flag
+    // volatile lo lee el hilo del sensor: pausado, el camino no consume
+    // pasos (el sprite espera, el camino se conserva).
+    private final SafeModeGuard safeModeGuard = new SafeModeGuard();
+    private volatile boolean safeModePaused = false;
     private int[] eventFlags = new int[256]; // Variables de progreso (RULES.md Ã‚Â§4)
 
     // Spec 004, slice 4: avance monotónico (R5, R6, R8). El progreso
@@ -184,6 +194,15 @@ public class GameEngine {
          * MainActivity lo implementa avisando en pantalla.
          */
         default void onPathPaused() {
+        }
+
+        /**
+         * Spec 019, slice 3: Modo Seguro (M9) pausó o reanudó al sprite
+         * por cercanía a una vía mayor. Solo se avisa en la transición.
+         * Método default; MainActivity lo implementa con el aviso
+         * "Espera, camina tranquilo".
+         */
+        default void onSafeModeChanged(boolean paused) {
         }
     }
 
@@ -780,6 +799,9 @@ public class GameEngine {
         Pathfinder.Direction direction = null;
         boolean pathPaused = false;
         synchronized (pathLock) {
+            // Spec 019 M9: junto a una vía mayor el sprite espera; el
+            // camino se conserva tal cual y se reanuda al alejarse.
+            if (safeModePaused) return;
             if (pathFollower == null) return;
             if (pathFollower.isStaleForMap(map[0], map[1])) {
                 Log.i(TAG, "019 camino obsoleto por cambio de mapa "
@@ -867,10 +889,50 @@ public class GameEngine {
      * el mismo pulso de 350 ms del camino.
      */
     public UnstuckHandler.ButtonPress pressUnstuckButton() {
+        // Spec 019 M9: ni el botón mueve al sprite junto a una vía mayor.
+        if (safeModePaused) return UnstuckHandler.ButtonPress.safePaused();
         synchronized (pathLock) {
             return unstuckHandler.pressButton(pathFollower,
                     System.currentTimeMillis());
         }
+    }
+
+    /**
+     * Spec 019, slice 3 (M9): evalúa el Modo Seguro con un fix real y
+     * los datos OSM ya en memoria (sin red nueva). La llama MainActivity
+     * en cada refresco del HUD (1 s) con el último fix y el acumulador
+     * OSM. Pausado, {@link #consumePathStep} no consume pasos y el
+     * botón Desatorar no mueve al sprite; al alejarse, se reanuda solo.
+     * Solo se avisa al listener en la transición.
+     *
+     * @return la transición de esta evaluación (NONE si no cambió nada)
+     */
+    public SafeModeGuard.Transition updateSafeMode(double lat, double lon,
+            java.util.List<OsmDataFetcher.OsmElement> elements) {
+        SafeModeGuard.Transition transition = safeModeGuard.update(lat, lon, elements);
+        if (transition == SafeModeGuard.Transition.NONE) {
+            return transition;
+        }
+        safeModePaused = safeModeGuard.isPaused();
+        Log.i(TAG, "019 Modo Seguro: " + (safeModePaused
+                ? "pausa junto a una vía mayor (M9)" : "reanudado al alejarse (M9)"));
+        if (listener != null) {
+            final boolean pausedNow = safeModePaused;
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (listener != null) {
+                        listener.onSafeModeChanged(pausedNow);
+                    }
+                }
+            });
+        }
+        return transition;
+    }
+
+    /** ¿El Modo Seguro tiene pausado al sprite ahora mismo (M9)? */
+    public boolean isSafeModePaused() {
+        return safeModePaused;
     }
 
     /**

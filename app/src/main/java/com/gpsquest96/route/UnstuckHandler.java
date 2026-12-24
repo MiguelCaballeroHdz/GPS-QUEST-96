@@ -35,7 +35,10 @@ public final class UnstuckHandler {
         /** No hay camino activo (sin camino no hay paso atrás, M4). */
         NO_PATH,
         /** El camino existe pero aún no se consumió ningún paso. */
-        NO_STEP
+        NO_STEP,
+        /** Modo Seguro (spec 019 M9): el sprite está pausado junto a una
+         *  vía mayor; ni el botón lo mueve hasta alejarse. */
+        SAFE_PAUSED
     }
 
     /** Resultado del botón: qué pasó + dirección a pulsar + enfriamiento restante. */
@@ -67,6 +70,11 @@ public final class UnstuckHandler {
 
         public static ButtonPress noStep() {
             return new ButtonPress(ButtonOutcome.NO_STEP, null, 0);
+        }
+
+        /** Spec 019 M9: pausado por Modo Seguro; el botón no mueve al sprite. */
+        public static ButtonPress safePaused() {
+            return new ButtonPress(ButtonOutcome.SAFE_PAUSED, null, 0);
         }
     }
 
