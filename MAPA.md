@@ -47,6 +47,10 @@ siempre (decisión 2026-11-10).
 - `map_id = grupo * 256 + mapa` es **provisional**: nunca presentarlo como
   verificado.
 
+## Candado vigente
+
+EN CURSO: encargo calle 12 dic — segundo agente — 2026-12-13
+
 ## Siguiente paso
 
 Revisar y fusionar la cadena de la spec 019 (#14 → #15 → #16 → PR del

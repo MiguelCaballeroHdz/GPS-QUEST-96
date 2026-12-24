@@ -21,6 +21,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class GeofenceManager {
 
     private static final float WATER_PROXIMITY_THRESHOLD_METERS = 20.0f;
+    // Histeresis (encargo calle 12 dic): entrar a <20 m, salir a >30 m;
+    // con un solo umbral el jitter GPS junto a un cauce parpadea.
+    private static final float WATER_EXIT_THRESHOLD_METERS = 30.0f;
 
     /** Tope de seguridad: una carga OSM de 150 m no debe crecer sin límite. */
     private static final int MAX_WATER_ZONES = 512;
@@ -29,6 +32,7 @@ public class GeofenceManager {
     private List<StoryZone> storyZones;
 
     private boolean nearWater = false;
+    private Location lastPlayerLocation;
     private boolean inBlockedStoryZone = false;
 
     public interface GeofenceListener {
@@ -83,10 +87,20 @@ public class GeofenceManager {
             }
         }
         int n = waterZones.size();
-        // No se toca `nearWater` a propósito: si el jugador está junto al agua
-        // y llega una carga nueva, soltar la protección antes del siguiente
-        // fix GPS sería un fallo de seguridad (§2). El próximo
-        // updatePlayerLocation recalcula y avisa solo si cambia.
+        // Encargo calle 12 dic: con la ultima posicion conocida se
+        // recalcula al momento (antes una carga nueva dejaba vigente
+        // un bloqueo viejo hasta el siguiente fix). Sin posicion aun,
+        // nearWater no se toca: soltar la proteccion sin saber donde
+        // esta el jugador seria un fallo de seguridad (§2).
+        if (lastPlayerLocation != null) {
+            boolean wasNearWater = nearWater;
+            nearWater = checkWaterProximity(lastPlayerLocation);
+            if (nearWater != wasNearWater) {
+                for (GeofenceListener l : listeners) {
+                    l.onNearWater(nearWater);
+                }
+            }
+        }
         return n;
     }
 
@@ -108,6 +122,7 @@ public class GeofenceManager {
      * @param eventFlags    Variables de progreso de la partida
      */
     public void updatePlayerLocation(Location playerLocation, int[] eventFlags) {
+        if (playerLocation != null) lastPlayerLocation = playerLocation;
         // §2: Verificar proximidad a agua
         boolean wasNearWater = nearWater;
         nearWater = checkWaterProximity(playerLocation);
@@ -136,8 +151,11 @@ public class GeofenceManager {
      */
     private boolean checkWaterProximity(Location playerLocation) {
         if (playerLocation == null) return false;
+        float threshold = nearWater
+                ? WATER_EXIT_THRESHOLD_METERS
+                : WATER_PROXIMITY_THRESHOLD_METERS;
         for (WaterZone zone : waterZones) {
-            if (zone.distanceMeters(playerLocation) < WATER_PROXIMITY_THRESHOLD_METERS) {
+            if (zone.distanceMeters(playerLocation) < threshold) {
                 return true;
             }
         }
