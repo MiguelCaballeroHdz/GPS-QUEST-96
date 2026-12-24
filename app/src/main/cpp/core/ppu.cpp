@@ -1,4 +1,5 @@
 ﻿#include "core/ppu.h"
+#include "core/save_state.h"
 #include "core/mmu.h"
 #include "core/cgb_palette.h"
 #include "renderer/renderer.h"
@@ -709,6 +710,39 @@ void Ppu::updateEmulatorState() {
         // Pantalla pintándose, sin ventana, LY avanzando → INTRO o MAP
         emulatorState_ = EmulatorState::INTRO;
     }
+}
+
+
+void Ppu::saveState(std::vector<uint8_t>& out) const {
+    ssWriteU8(out, lcdc_); ssWriteU8(out, stat_); ssWriteU8(out, scy_);
+    ssWriteU8(out, scx_); ssWriteU8(out, ly_); ssWriteU8(out, lyc_);
+    ssWriteU8(out, bgPalette_); ssWriteU8(out, objPalette0_);
+    ssWriteU8(out, objPalette1_); ssWriteU8(out, wy_); ssWriteU8(out, wx_);
+    ssWriteU8(out, mode_); ssWriteI32(out, cycleCounter_);
+    ssWriteI32(out, mode3Duration_); ssWriteU8(out, scanline_);
+    ssWriteU8(out, windowLine_); ssWriteBool(out, lycMatch_);
+    ssWriteU8(out, static_cast<uint8_t>(emulatorState_));
+    // Frame buffers no se guardan: se redibujan en el siguiente frame.
+}
+
+bool Ppu::loadState(const uint8_t* data, size_t size, size_t& off) {
+    uint8_t st;
+    if (!ssReadU8(data, size, off, lcdc_) || !ssReadU8(data, size, off, stat_)
+        || !ssReadU8(data, size, off, scy_) || !ssReadU8(data, size, off, scx_)
+        || !ssReadU8(data, size, off, ly_) || !ssReadU8(data, size, off, lyc_)
+        || !ssReadU8(data, size, off, bgPalette_)
+        || !ssReadU8(data, size, off, objPalette0_)
+        || !ssReadU8(data, size, off, objPalette1_)
+        || !ssReadU8(data, size, off, wy_) || !ssReadU8(data, size, off, wx_)
+        || !ssReadU8(data, size, off, mode_)
+        || !ssReadI32(data, size, off, cycleCounter_)
+        || !ssReadI32(data, size, off, mode3Duration_)
+        || !ssReadU8(data, size, off, scanline_)
+        || !ssReadU8(data, size, off, windowLine_)
+        || !ssReadBool(data, size, off, lycMatch_)
+        || !ssReadU8(data, size, off, st)) return false;
+    emulatorState_ = static_cast<EmulatorState>(st);
+    return true;
 }
 
 } // namespace gpsquest96

@@ -193,7 +193,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            tvOptSaves.setText("Partidas Guardadas · " + lastOsmStatus);
+                            paintOverlayNetworkStatus();
                         }
                     });
                 }
@@ -234,7 +234,6 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final int REQUEST_CODE_IMPORT_ROUTE = 2005;
     private View startPanel;
     private Button btnLoadRom;
-    private Button btnSettings;
     private View settingsOverlay;
     private ImageButton btnGearOverlay;
 
@@ -755,20 +754,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         // TÃ­tulo de sistema: monospace + negrita + verde GB forzados por cÃ³digo.
         tvSystemTitle.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         tvSystemTitle.setTextColor(0xFF9BBC0F);
-        // TÃ­tulo colapsable: libera el centro para el tacto sin perder el acceso.
-        tvSystemTitle.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (startPanel != null) {
-                    startPanel.setVisibility(
-                            startPanel.getVisibility() == View.VISIBLE
-                                    ? View.GONE : View.VISIBLE);
-                }
-            }
-        });
         startPanel = findViewById(R.id.start_panel);
         btnLoadRom = findViewById(R.id.btn_load_rom);
-        btnSettings = findViewById(R.id.btn_settings);
         settingsOverlay = findViewById(R.id.settings_overlay);
         btnGearOverlay = findViewById(R.id.btn_gear_overlay);
         tvOptSaves = findViewById(R.id.tv_opt_saves);
@@ -898,12 +885,6 @@ public class MainActivity extends Activity implements SensorEventListener {
             @Override
             public void onClick(View v) {
                 openRomPicker();
-            }
-        });
-        btnSettings.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, ConfigActivity.class));
             }
         });
     }
@@ -1811,11 +1792,27 @@ public class MainActivity extends Activity implements SensorEventListener {
      * Pinta el overlay en UI: guardados + diagnostico OSM (Red:).
      * Sin medallas (dojos purgados, VISION.md). Sin hilos: llamada directa.
      */
+    /** Línea de estado de red del menú único (pie no clicable). */
+    private void paintOverlayNetworkStatus() {
+        TextView tv = findViewById(R.id.tv_overlay_status);
+        if (tv != null) {
+            tv.setText(lastOsmStatus);
+        }
+    }
+
     private void paintOverlayStatus() {
         refreshAtlasSnapshot();
-        if (tvOptSaves != null) {
-            tvOptSaves.setText("Partidas Guardadas · " + lastOsmStatus);
+        paintOverlayNetworkStatus();
+        // Encabezado del menú: título de cabecera o nombre de archivo,
+        // nunca la ruta completa de la ROM (ítem 5).
+        TextView tvRom = findViewById(R.id.tv_rom_name);
+        if (tvRom != null) {
+            String title = gameEngine.getRomInfo() != null
+                    ? gameEngine.getRomInfo().title : null;
+            tvRom.setText(RomDisplayName.display(title,
+                    gameEngine.getSaveManager().getRomPath()));
         }
+        paintOverlayToggles();
         View tvView = findViewById(R.id.tv_opt_view);
         if (tvView instanceof TextView) {
             ViewModeContract vc = viewContract();
@@ -2282,8 +2279,30 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (healBtn != null) healBtn.setEnabled(nearCare);
     }
 
+    /** Pinta Modo/Clima/Vibración del menú único desde las prefs. */
+    private void paintOverlayToggles() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+        TextView tvMode = findViewById(R.id.tv_opt_mode);
+        if (tvMode != null) {
+            tvMode.setText("sofa".equals(prefs.getString("control_mode", "gps"))
+                    ? "Modo: Sofá" : "Modo: GPS Real");
+        }
+        TextView tvWeather = findViewById(R.id.tv_opt_weather);
+        if (tvWeather != null) {
+            tvWeather.setText(prefs.getBoolean("weather_enabled", true)
+                    ? "Clima: Sí" : "Clima: No");
+        }
+        TextView tvVibration = findViewById(R.id.tv_opt_vibration);
+        if (tvVibration != null) {
+            tvVibration.setText(prefs.getBoolean("vibration_enabled", true)
+                    ? "Vibración: Sí" : "Vibración: No");
+        }
+    }
+
     /**
-     * Engrane 100% funcional: idioma, ROM, guardado, resumen e info de tema.
+     * Menú único (ítem 5): juego (save state), mapa/ruta, perfil y
+     * ajustes en un solo panel. Sin segunda pantalla de configuración.
      */
     private void setupOverlayActions() {
         findViewById(R.id.tv_opt_language).setOnClickListener(new View.OnClickListener() {
@@ -2382,6 +2401,80 @@ public class MainActivity extends Activity implements SensorEventListener {
                 gameEngine.saveState();
                 saveGameState();
                 showBlockMessage(getString(R.string.msg_save_ok_flag, storyFlag));
+            }
+        });
+        findViewById(R.id.tv_opt_save_state).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                gameEngine.requestSaveState();
+                showBlockMessage("Estado guardado");
+            }
+        });
+        findViewById(R.id.tv_opt_load_state).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (gameEngine.hasQuickState()) {
+                    gameEngine.requestLoadState();
+                    showBlockMessage("Estado cargado");
+                } else {
+                    showBlockMessage("Sin estado guardado");
+                }
+            }
+        });
+        findViewById(R.id.tv_opt_restart).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("¿Reiniciar el juego desde cero? Se borra el estado guardado (la partida del cartucho no se toca).")
+                        .setPositiveButton("Reiniciar", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                gameEngine.requestRestartGame();
+                                showBlockMessage("Juego reiniciado");
+                            }
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            }
+        });
+        findViewById(R.id.tv_opt_mode).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+                boolean toSofa = !"sofa".equals(prefs.getString("control_mode", "gps"));
+                prefs.edit().putString("control_mode", toSofa ? "sofa" : "gps").apply();
+                if (toSofa) {
+                    gameEngine.getControlModeManager().setMode(
+                            ControlModeManager.ControlMode.SOFA);
+                    handleModeSwitch(ControlModeManager.ControlMode.SOFA);
+                } else {
+                    // Mismo forzado que el botón CAMBIAR MODO (ítem 2).
+                    gameEngine.getControlModeManager().toggleModeDetailed();
+                    handleModeSwitch(gameEngine.getControlModeManager()
+                            .getCurrentMode());
+                }
+                paintOverlayToggles();
+            }
+        });
+        findViewById(R.id.tv_opt_weather).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+                prefs.edit().putBoolean("weather_enabled",
+                        !prefs.getBoolean("weather_enabled", true)).apply();
+                paintOverlayToggles();
+            }
+        });
+        findViewById(R.id.tv_opt_vibration).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences("gpsquest96_prefs", MODE_PRIVATE);
+                prefs.edit().putBoolean("vibration_enabled",
+                        !prefs.getBoolean("vibration_enabled", true)).apply();
+                paintOverlayToggles();
             }
         });
     }

@@ -53,19 +53,6 @@
 
     </LinearLayout>
 
-    <!-- Botón de ajustes (engranaje, arriba a la derecha) -->
-    <Button
-        android:id="@+id/btn_settings"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="48dp"
-        android:layout_marginEnd="12dp"
-        android:background="@drawable/bg_btn_icon"
-        android:text="⚙"
-        android:textColor="#FFFFFF"
-        android:textSize="22sp" />
-
     <!-- HUD climático flotante (RULES §6, throttle 60s) -->
     <TextView
         android:id="@+id/tv_weather_badge"
@@ -121,16 +108,73 @@
     <!-- ═══════════════════════════════════════════════════
          PANEL OVERLAY DE AJUSTES (oculto por defecto)
          ═══════════════════════════════════════════════════ -->
-    <LinearLayout
+    <!-- Menú único (encargo calle 12 dic, ítem 5): un solo engrane y un
+         solo panel con scroll y secciones. Sustituye a los dos engranes
+         y a la pantalla de configuración separada. -->
+    <ScrollView
         android:id="@+id/settings_overlay"
         android:layout_width="280dp"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
         android:layout_marginTop="96dp"
         android:layout_marginStart="12dp"
-        android:orientation="vertical"
         android:background="@drawable/bg_panel_overlay"
         android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tv_rom_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Sin ROM"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="JUEGO"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_opt_save_state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Guardar estado"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_opt_load_state"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Cargar estado"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_opt_restart"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Reiniciar juego"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
 
         <TextView
             android:id="@+id/tv_opt_language"
@@ -254,7 +298,57 @@
             android:textStyle="bold"
             android:fontFamily="monospace" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="AJUSTES"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_opt_mode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Modo: GPS Real"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_opt_weather"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Clima: Sí"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_opt_vibration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Vibración: Sí"
+            android:textColor="#9BBC0F"
+            android:textSize="14sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
+        <TextView
+            android:id="@+id/tv_overlay_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Red: …"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:fontFamily="monospace"
+            android:padding="8dp" />
+
     </LinearLayout>
+    </ScrollView>
 
     <!-- Título de sistema monospace -->
     <TextView

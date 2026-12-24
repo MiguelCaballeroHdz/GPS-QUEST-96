@@ -3,6 +3,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstddef>
+#include <vector>
 #include <cstring>
 
 namespace gpsquest96 {
@@ -229,6 +231,10 @@ public:
      * Establece el registro WX (0xFF4B).
      */
     void setWx(uint8_t value) { wx_ = value; }
+
+    // Save state (encargo calle 12 dic).
+    void saveState(std::vector<uint8_t>& out) const;
+    bool loadState(const uint8_t* data, size_t size, size_t& off);
 
 private:
     // Registros
