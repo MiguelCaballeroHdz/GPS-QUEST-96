@@ -346,6 +346,20 @@
         android:layout_margin="24dp"
         android:visibility="gone" />
 
+    <!-- Botón Desatorar (spec 019, slice 2, M7): un paso atrás por el
+         camino sin caminar hacia atrás. Solo con camino activo (la
+         MainActivity lo oculta sin camino); ocupa el hueco del joystick,
+         que en GPS Real está oculto, así que no se pisan. -->
+    <Button
+        android:id="@+id/btn_unstuck"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="24dp"
+        android:text="@string/btn_unstuck"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <!-- ═══════════════════════════════════════════════════
          BOTÓN DE CAMBIO DE MODO
          ═══════════════════════════════════════════════════ -->
