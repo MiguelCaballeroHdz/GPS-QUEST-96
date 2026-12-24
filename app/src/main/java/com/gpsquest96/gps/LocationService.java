@@ -87,6 +87,7 @@ public class LocationService extends Service implements LocationListener {
 
     // ---- InyecciÃ³n desde GameEngine/MainActivity (modular, sin singleton cruzado) ----
     public void setGeofenceManager(GeofenceManager mgr) {
+        if (mgr != this.geofenceManager) geofenceListenerAttached = false;
         this.geofenceManager = mgr;
         attachGeofenceListener();
     }
@@ -94,6 +95,25 @@ public class LocationService extends Service implements LocationListener {
     public void setControlModeManager(ControlModeManager mgr) {
         this.controlModeManager = mgr;
         attachGeofenceListener();
+        // Sesion 16 dic 2026: onCreate() crea un ControlModeManager
+        // propio y startTracking() pone gpsEnabled en ESE objeto.
+        // MainActivity lo reemplaza por el de GameEngine, que nace con
+        // gpsEnabled=false y nadie lo actualizaba: CAMBIAR MODO siempre
+        // decia "GPS apagado" aunque hubiera permiso y proveedor.
+        // Al inyectar el manager real hay que empujarle el estado
+        // actual del proveedor (o arrancar el rastreo si aun no corre).
+        if (mgr != null) {
+            if (locationManager == null) {
+                startTracking();
+            } else {
+                try {
+                    mgr.setGpsEnabled(locationManager.isProviderEnabled(
+                            LocationManager.GPS_PROVIDER));
+                } catch (SecurityException e) {
+                    mgr.setGpsEnabled(false);
+                }
+            }
+        }
     }
 
     public void setEventFlags(int[] flags) {
@@ -162,6 +182,9 @@ public class LocationService extends Service implements LocationListener {
         boolean walking = !(speedMs >= WALK_SPEED_MAX_MS);
         walkingActive = walking;
         if (controlModeManager != null) {
+            // Un fix real prueba proveedor + permiso: gpsEnabled no
+            // puede seguir en false despues de esto (16 dic 2026).
+            controlModeManager.setGpsEnabled(true);
             controlModeManager.setWalkingSpeed(walking);
             // Spec 004, slice 3: el fix lleva su precision para marcar
             // lecturas dudosas por fix impreciso.

@@ -14,29 +14,50 @@ siempre (decisión 2026-11-10).
 
 - Público: `MiguelCaballeroHdz/GPS-QUEST-96`
 - Copia de Miguel en su PC: `C:\Dev\gps-quest-96`
-- Cadena consolidada en la rama `004-slice-5`. No tocar `main` directo.
+- Cadena re-resuelta contra `main` el 2026-12-16: el #14 tiene base
+  `main` y la fila única llega al #30. No tocar `main` directo.
 
-## Estado actual (2026-12-14)
+## Estado actual (2026-12-16)
 
-- **Encargo de calle 12 dic ejecutado** (nota de revisión del PR #18,
-  aún abierto sin fusionar al 2026-12-13; es solo mapa y no bloquea):
-  ítem 1 en el PR #19 (controles automáticos, base slice 3); ítems 2–6
-  en la pila apilada #20 → #25 → #26 → #27 → #28 sobre
-  `019-slice-4-modo-blindado`. Auditoría 2026-12-14: el #19 NO estaba
-  en la ascendencia de la cabeza (#28); la integración del slice 5
-  sobre #28 (rama de esta sesión) lo mete con el conflicto de
-  MainActivity resuelto conservando histéresis ítem 6 + manual
-  blindado. Orden de fusión corregido: #14 → #15 → #16 → #17 → #20 →
-  #25 → #26 → #27 → #28 → integración slice 5. El PR #19 queda
-  superseded (no fusionarlo aparte); el #18 puede fusionarse cuando
-  Miguel quiera.
-- El ítem 4 hace aterrizar en la pila los commits de
+- **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
+  #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30. El #19 queda
+  superseded por la integración del #29 (no fusionarlo aparte). El #18
+  (mapa del encargo de calle) y el #10 (spec 019) ya se fusionaron por
+  Miguel el 2026-12-15; `main` quedó en `393743c`. Los cuerpos de los
+  PR intermedios citan la fila histórica de su momento: la vigente es
+  esta.
+- **Re-resolución contra `main` (revista 08:30 del 2026-12-16, corrección
+  Saul 08:00 + encargo del 15 dic):** el #14 se retargetó de
+  `004-slice-5` a `main` y la cascada se actualizó tramo por tramo hasta
+  el #30, sin tocar código. El único choque fue `MAPA.md` en el #17
+  (add/add contra la nota de revisión del 2026-12-12 que entró a `main`
+  con el #18): resuelto conservando el reporte del slice 4 y la nota.
+  La spec 019 de `main` (#10) entró a la cadena con la fusión. Verificado
+  en vivo tras la cascada: #14→#30 todos limpios contra su base (chequeo
+  2026-12-16 ~09:15 CST); el limpio vence si `main` se mueve.
+- **Prueba POCO del 2026-12-15 (noche, reporte Saul en el #30):** Miguel
+  instaló la punta del #29 en el POCO: arranque sin crash, caché OSM
+  reutilizada y guardado/reanudación sin intro verificados, incluido
+  reinicio del POCO. Pendientes de esa prueba: combate en Modo Sofá con
+  controles automáticos, menú único y caminata en calle con GPS Real.
+- **Fix «GPS apagado» (#30, Saul 2026-12-16 06:00):** la leyenda salía con
+  permiso y proveedor activos porque el estado del proveedor iba al
+  `ControlModeManager` huérfano de `onCreate`. Corregido en
+  `LocationService.java`; host Java 1001 comprobaciones, 0 fallos.
+  `assembleDebug` no verificable en la VM: falta build en PC y prueba en
+  POCO (CAMBIAR MODO entra en GPS Real sin leyenda falsa; en calle, pasos
+  y avatar avanzan). **El rebuild va sobre la punta del #30**: la
+  instrucción de rebuild sobre el #29 quedó vencida.
+- **Encargo de calle 12 dic ejecutado** (nota de revisión del PR #18, ya
+  fusionado): ítem 1 integrado en el #29 (controles automáticos; el #19
+  original queda superseded); ítems 2–6 en la pila #20 → #25 → #26 →
+  #27 → #28. El ítem 4 hace aterrizar en la pila los commits de
   `perf/osm-cache-100m` y de `fix/osm-overpass-body` (cherry-picks
   limpios): la rama de gate `gate/019-slice-4` queda superada por la
   pila del encargo. Saul/Miguel validan ese aterrizaje al revisar.
-- Nada del encargo está probado en la PC ni en el POCO de Miguel:
-  verificado solo en host (ver reporte 2026-12-13). Siguiente paso:
-  rebuild con opencode + re-caminata de gates.
+- Del encargo, lo probado en el POCO es solo lo de la instalación del
+  #29 (arriba); el resto sigue verificado solo en host (reportes
+  2026-12-13 y 2026-12-14).
 
 - Capa 1 (emulación con audio real y colores) cerrada en dispositivo:
   gate POCO 5 min pasado (FPS 59,7–59,8, underruns=0, 0 FATAL/ANR/crash).
@@ -69,41 +90,51 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: integración slice 5 cerrada el 2026-12-14; espera revisión/fusión de Miguel.)
+(Sin candado: re-resolución cerrada el 2026-12-16 en la revista 08:30; espera revisión de Saul a las 14:00 y gates/fusión de Miguel.)
 
 ## Siguiente paso
 
-1. Miguel fusiona el PR #18 (solo mapa) cuando quiera y revisa la pila
-   en orden: #14 → #15 → #16 → #17 → #20 → #25 → #26 → #27 → #28 →
-   integración slice 5 (esta rama). No fusionar el #19 aparte.
-2. Rebuild con opencode en su PC e instalación en el POCO X7 Pro.
+1. Saul revisa la re-resolución en su entrada de las 14:00.
+2. Rebuild con opencode en su PC sobre la punta del **#30** (no la del
+   #29) e instalación en el POCO X7 Pro. Gate del #30: CAMBIAR MODO
+   entra en GPS Real sin la leyenda falsa «GPS apagado»; en calle, los
+   pasos cuentan y el avatar avanza.
 3. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
    más los criterios del encargo (CAMBIAR MODO responde al instante,
-   controles en combate GPS Real, Pasos/Clima vivos, mapa sin beige
-   con red caída, reanudación sin intro, sin parpadeo al entrar en
+   controles en combate GPS Real elegible sin forzar Sofá y el joystick
+   se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
+   red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-4. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
-   de Miguel; con la 019 cerrada, lo siguiente del plan es la 005,
-   la 008/007 y el RTC MBC3, en el orden que decida Miguel.
+4. Miguel fusiona en orden #14 → #30 con la guía apilada (fusionar uno,
+   borrar la rama fusionada, reverificar en vivo que el siguiente quedó
+   contra `main` y limpio, recién entonces el que sigue). No fusionar
+   el #19 aparte.
+5. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
+   de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
+   008/007 y el RTC MBC3, en el orden que decida Miguel.
 
 ## Pendientes de Miguel
 
-- Fusionar el PR #18 (mapa del encargo; seguía abierto el 2026-12-13).
-- Revisar y fusionar la pila del encargo de calle (PRs de
-  `encargo/2..6` tras #17 y #19) y validar el aterrizaje de
-  `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
-- Rebuild con opencode + re-caminata de gates (criterios 11, 4, 7, 9,
-  10 y los del encargo).
-- Revisar y fusionar PRs (#14, #15, #16; también merges #8 → #9 → #11 → #12).
+- Revisar la re-resolución y, tras los gates, fusionar la fila única
+  #14 → #30 en orden; validar el aterrizaje de `perf/osm-cache-100m` +
+  `fix/osm-overpass-body` dentro del ítem 4.
+- Rebuild sobre la punta del #30 + instalación en el POCO + re-caminata
+  de gates (criterios 11, 4, 7, 9, 10 y los del encargo).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
 - Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
   auto que vuelve al mapa), criterio 4 (matar el proceso y reabrir
   restaura checkpoints) y criterio 7 (retroceder baja `posicion` sin
-  tocar `resueltos[]`). Build en PC de la rama del slice 4.
+  tocar `resueltos[]`).
 - Borrar la rama vacía `019-slice-3-safemode` (creada por error desde
   main) con un `git push --delete` en su PC.
 - Encuentro GPS real ruta 29 (gate 009 sin verificar).
+- Descripción del repo en GitHub: sigue desalineada del producto real
+  (corrección Saul 2026-12-16). Propuesta para pegar en Settings, sin
+  inventar alcance: «Juego Android retro de 8 bits en el mundo real:
+  caminas tu ciudad real (datos OSM) y el GPS mueve la aventura; Modo
+  Sofá con joystick. Sin ROMs ni assets de terceros.» La vía MCP no
+  trae edición de descripción: la pega Miguel o Saul.
 
 ## Reglas propias del proyecto
 
@@ -284,6 +315,37 @@ Formato de cada reporte:
   re-caminata de gates, volcado 005, borrar `019-slice-3-safemode`.
 - No probado: nada en PC ni POCO; `assembleDebug` sin SDK aquí.
   Diálogo NPC sigue sin estado propio: no dispara controles.
+
+
+### 2026-12-16 — segundo agente (Takamura, revista 08:30)
+- Qué hice: atendí la corrección de Saul de las 08:00 para GPS
+  (re-resolución pendiente según el encargo del 15 dic; fila vigente
+  hasta el #30) y el tramo GPS del encargo «organizar todo». Retargeté
+  el #14 de `004-slice-5` a `main` y actualicé la cascada tramo por
+  tramo (#14→#30) sin tocar código. Candado puesto en la punta (#30) al
+  arrancar y retirado en este cierre. README con caja de estado fechada
+  2026-12-16, fila única y enlace a este MAPA (la LICENSE MIT ya
+  existía). La instrucción de rebuild sobre el #29 quedó vencida: va
+  sobre el #30.
+- Correcciones de Saul atendidas: GPS (re-resolución + fila hasta #30)
+  y orden GPS (README/MAPA al día, una sola fila). FotoVenta no se
+  tocó: su re-resolución espera el veredicto del filtro OCR de Miguel
+  (punta del #2 intacta). Ingenioso (#8/#10 absorbidos) y numi-vtuber
+  (actualizar rama del #1) quedan como siguientes piezas del bucle.
+- Verificado (y cómo): choque único en `MAPA.md` del #17, resuelto
+  conservando el reporte del slice 4 y la nota de revisión del
+  2026-12-12 de `main` (verificado por lectura de ambas versiones).
+  Fusionabilidad en vivo tras la cascada: #14→#30 limpios contra su
+  base, chequeo 2026-12-16 ~09:15 CST, con base y cabeza de cada tramo
+  leídos en vivo. La spec 019 de `main` (#10) entró a la cadena. Sin
+  compilar: es re-resolución de cadena, no código nuevo.
+- Pendiente: revisión de Saul a las 14:00; rebuild sobre el #30 y
+  gates en el POCO de Miguel; fusión en orden por Miguel tras los
+  gates; descripción del repo (propuesta en «Pendientes de Miguel»).
+- No probado: nada nuevo en la PC ni en el POCO de Miguel en esta
+  revista. Lo probado en POCO sigue siendo lo declarado: gate capa 1 y
+  la instalación del #29 del 2026-12-15 (arranque, caché, reanudación).
+  El fix del #30 no está probado en dispositivo.
 
 ## Notas de revisión
 
