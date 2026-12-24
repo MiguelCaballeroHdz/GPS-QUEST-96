@@ -406,6 +406,24 @@ public class IllustratedMapHostTest {
         }
         check("disco de borde redondo en píxeles",
                 Math.abs(maxDx / maxDy - 2712.0 / 1220.0) < 0.05);
+        // Opcion 1 de Miguel: borde menos pegado (0.82), disco mas
+        // grande y pulso que crece con la fase, sin flecha.
+        check("borde interior 0.82, fuera de bajo el HUD",
+                Math.abs(IllustratedMap.EDGE_INSET_NDC - 0.82f) < 1e-6);
+        float[] edgeP0 = IllustratedMap.buildEdgeMarkerVerts(
+                0.82f, 0f, 2712f / 1220f, 0f);
+        float[] edgeP1 = IllustratedMap.buildEdgeMarkerVerts(
+                0.82f, 0f, 2712f / 1220f, 0.9f);
+        double maxDy0 = 0, maxDy1 = 0;
+        for (int i = 0; i < edgeP0.length; i += 6) {
+            maxDy0 = Math.max(maxDy0, Math.abs(edgeP0[i + 1]));
+        }
+        for (int i = 0; i < edgeP1.length; i += 6) {
+            maxDy1 = Math.max(maxDy1, Math.abs(edgeP1[i + 1]));
+        }
+        check("disco de borde mas grande que el 0.038 anterior",
+                maxDy0 > 0.07);
+        check("pulso de borde crece con la fase", maxDy1 > maxDy0 + 0.02);
     }
 
     private static double maxRadius(float[] verts) {
