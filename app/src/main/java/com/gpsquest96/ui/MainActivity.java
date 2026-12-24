@@ -221,6 +221,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     // cuando el proveedor no los trae.
     private android.location.Location lastAvatarFix;
     private android.location.Location lastSafeFix;
+    // Encargo calle 12 dic: ultimo clima conocido; el HUD ya no lo pisa con "--".
+    private String lastWeatherDisplay;
     private double lastOsmLat = 999.0;
     private double lastOsmLon = 999.0;
 
@@ -3235,10 +3237,19 @@ public class MainActivity extends Activity implements SensorEventListener {
         tvHudTime.setText(sdf.format(new Date()));
 
         // PodÃ³metro
-        tvHudSteps.setText("Pasos: " + stepCount);
+        tvHudSteps.setText(stepSensorProblem != null
+                ? "Pasos: " + stepSensorProblem
+                : "Pasos: " + stepCount);
 
         // Clima (RULES.md Â§6)
-        tvHudWeather.setText("Clima: --");
+        // Encargo calle 12 dic: antes esta linea pisaba cada segundo
+        // el clima real con "--". Ahora manda el ultimo dato conocido.
+        if (lastWeatherDisplay == null) {
+            WeatherData last = WeatherService.getLastData();
+            if (last != null) lastWeatherDisplay = last.getDisplayString();
+        }
+        tvHudWeather.setText("Clima: "
+                + (lastWeatherDisplay != null ? lastWeatherDisplay : "--"));
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
@@ -3305,20 +3316,41 @@ public class MainActivity extends Activity implements SensorEventListener {
      * PodÃ³metro hardware (RULES Â§3). Registro con try-catch para
      * dispositivos sin sensor (KitKat modificado, emuladores).
      */
+    // Diagnóstico del podómetro (encargo calle 12 dic): si no cuenta,
+    // el HUD dice por qué en vez de un 0 mudo.
+    private volatile String stepSensorProblem = null;
+
     private void registerStepCounter() {
         try {
             if (sensorManager == null) {
                 sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
             }
-            if (sensorManager == null) return;
-            stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
-            if (stepSensor != null) {
-                sensorManager.registerListener(this, stepSensor,
-                        SensorManager.SENSOR_DELAY_NORMAL);
+            if (sensorManager == null) {
+                stepSensorProblem = "sin sensor";
+                Log.w("GameEngine", "Podómetro: sin SensorManager");
+                return;
             }
+            if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(
+                    android.Manifest.permission.ACTIVITY_RECOGNITION)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                stepSensorProblem = "sin permiso";
+                Log.w("GameEngine", "Podómetro: ACTIVITY_RECOGNITION denegado");
+                return;
+            }
+            stepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+            if (stepSensor == null) {
+                stepSensorProblem = "sin sensor";
+                Log.w("GameEngine", "Podómetro: TYPE_STEP_COUNTER ausente");
+                return;
+            }
+            boolean ok = sensorManager.registerListener(this, stepSensor,
+                    SensorManager.SENSOR_DELAY_NORMAL);
+            stepSensorProblem = ok ? null : "sin sensor";
+            Log.i("GameEngine", "Podómetro registrado: " + ok);
         } catch (Exception e) {
             Log.w("GameEngine", "Podómetro no disponible", e);
             stepSensor = null;
+            stepSensorProblem = "sin sensor";
         }
     }
 
@@ -3339,10 +3371,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Filtros §3 (encargo calle 12 dic): GPS Real + proveedor +
         // velocidad de caminata DERIVADA (sin exigir que el proveedor
         // traiga el campo velocidad: esa exigencia dejaba Pasos en 0).
-        if (gameEngine == null
-                || !gameEngine.getControlModeManager().shouldCountSteps()) return;
-        // Diferencial de sesiÃ³n (el sensor es acumulativo desde el arranque).
         float total = event.values[0];
+        if (gameEngine == null
+                || !gameEngine.getControlModeManager().shouldCountSteps()) {
+            // Encargo calle 12 dic: fuera de GPS Real/caminata la linea
+            // base avanza con el sensor; los pasos de Sofa no se cuelan
+            // como avance al entrar en GPS Real.
+            stepBaseline = total;
+            return;
+        }
+        // Diferencial de sesión (el sensor es acumulativo desde el arranque).
         if (stepBaseline < 0 || total < stepBaseline) {
             stepBaseline = total;
             return;
@@ -3369,7 +3407,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 @Override
                 public void run() {
                     try {
-                        tvHudWeather.setText("Clima: " + data.getDisplayString());
+                        lastWeatherDisplay = data.getDisplayString();
+                        tvHudWeather.setText("Clima: " + lastWeatherDisplay);
                         // Badge flotante: mismo dato, cadencia del throttle (â‰¤60s).
                         tvWeatherBadge.setText(data.getDisplayString());
                     } catch (Throwable t) {

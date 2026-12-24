@@ -111,16 +111,19 @@ public class LocationService extends Service implements LocationListener {
             return;
         }
         try {
-            if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                Log.w(TAG, "GPS_PROVIDER deshabilitado");
-                if (controlModeManager != null) controlModeManager.setGpsEnabled(false);
-                return;
-            }
+            boolean providerOn =
+                    locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER);
+            // Registrar SIEMPRE: si el proveedor está apagado al
+            // arrancar y no hay listener, onProviderEnabled nunca
+            // puede reactivar el rastreo (diagnóstico calle 12 dic).
             locationManager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER, MIN_TIME_MS, MIN_DISTANCE_M, this);
             // Encargo calle 12 dic: gpsEnabled = proveedor activo +
             // permiso concedido. La velocidad ya no veta el modo.
-            if (controlModeManager != null) controlModeManager.setGpsEnabled(true);
+            if (controlModeManager != null) controlModeManager.setGpsEnabled(providerOn);
+            if (!providerOn) {
+                Log.w(TAG, "GPS_PROVIDER deshabilitado; listener registrado");
+            }
             Log.i(TAG, "Rastreo GPS iniciado (5s/5m)");
         } catch (SecurityException e) {
             Log.e(TAG, "Sin permiso LOCATION, rastreo no iniciado", e);

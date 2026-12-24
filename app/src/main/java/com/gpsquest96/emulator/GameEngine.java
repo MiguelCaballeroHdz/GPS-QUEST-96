@@ -487,12 +487,18 @@ public class GameEngine {
         // Actualizar clima periÃƒÂ³dicamente
         updateWeather();
 
-        // Verificar geovallas (RULES.md Â§2, Â§4)
-        double[] coords = controlModeManager.getCurrentCoordinates();
-        android.location.Location playerLoc = new android.location.Location("gps");
-        playerLoc.setLatitude(coords[0]);
-        playerLoc.setLongitude(coords[1]);
-        geofenceManager.updatePlayerLocation(playerLoc, eventFlags);
+        // Verificar geovallas (RULES.md §2, §4) SOLO con fix real:
+        // evaluar el agua con coordenadas simuladas de Sofá dejaba
+        // nearWater pegado al punto simulado y CAMBIAR MODO nunca
+        // podía tener éxito (diagnóstico calle 12 dic).
+        if (controlModeManager.getRealFixCount() > 0) {
+            double[] coords = controlModeManager.getRealLocation();
+            android.location.Location playerLoc =
+                    new android.location.Location("gps");
+            playerLoc.setLatitude(coords[0]);
+            playerLoc.setLongitude(coords[1]);
+            geofenceManager.updatePlayerLocation(playerLoc, eventFlags);
+        }
     }
 
     /**
@@ -818,6 +824,10 @@ public class GameEngine {
      */
     public boolean onRealStep(int stepCount) {
         if (stepCount == lastEvaluatedStep) return false; // sin paso nuevo
+        // El sensor puede entregar pasos en lote (tras pausa): cada
+        // paso nuevo consume su dirección de camino, no solo una.
+        int newSteps = (stepCount > lastEvaluatedStep)
+                ? Math.min(stepCount - lastEvaluatedStep, 20) : 1;
         if (stepCount < lastEvaluatedStep) {
             // El podometro se reinicio (reboot del sensor): no perder pasos.
             Log.i(TAG, "Podometro reiniciado: " + lastEvaluatedStep
@@ -843,7 +853,9 @@ public class GameEngine {
         // Spec 019, slice 1: un paso real = una dirección del camino (M3).
         // El camino avanza aunque la puerta de encuentro diga que no: el
         // sprite camina igual; solo el encuentro se encola o no.
-        consumePathStep(map);
+        for (int i = 0; i < newSteps; i++) {
+            consumePathStep(map);
+        }
         return decision == WildEncounterGate.Decision.ALLOW;
     }
 
@@ -1144,6 +1156,10 @@ public class GameEngine {
             @Override
             public void onError(String message) {
                 Log.e(TAG, "Error obteniendo clima: " + message);
+                // Encargo calle 12 dic: un fallo de red no silencia el
+                // clima un minuto entero; se reintenta a los 15 s.
+                lastWeatherFetchMs = System.currentTimeMillis()
+                        - WEATHER_INTERVAL_MS + 15000L;
             }
         });
     }
