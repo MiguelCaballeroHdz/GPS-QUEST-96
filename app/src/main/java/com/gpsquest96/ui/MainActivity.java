@@ -54,6 +54,8 @@ import com.gpsquest96.gps.OsmAccumulator;
 import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
+import com.gpsquest96.route.BearingDriver;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.RomPositionReader;
 import com.gpsquest96.route.UnstuckHandler;
@@ -62,6 +64,7 @@ import com.gpsquest96.route.RouteAutoAction;
 import com.gpsquest96.route.RouteBundle;
 import com.gpsquest96.route.RouteGenerator;
 import com.gpsquest96.route.RouteNode;
+import com.gpsquest96.route.NextPointGuide;
 import com.gpsquest96.route.RouteProgress;
 import com.gpsquest96.route.RouteProgressTracker;
 import com.gpsquest96.utils.LocaleHelper;
@@ -107,6 +110,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     // (ControlsPolicy). Null hasta el primer aviso del motor.
     private GameEngine.EmulatorState lastEmulatorState;
     private TextView tvModeIndicator;
+    // Spec 021 (R5): indicador de rumbo no interactivo en GPS Real.
+    private TextView tvBearingIndicator;
+    // Spec 022: distancia al punto siguiente resaltado (Meta: ...).
+    private TextView tvNextPoint;
+    // Spec 021: conductor por rumbo (histeresis + anti-atasco, puro).
+    private final BearingDriver bearingDriver = new BearingDriver();
     private TextView tvHudTime;
     private TextView tvHudSteps;
     private TextView tvHudWeather;
@@ -755,6 +764,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         btnModeSwitch = findViewById(R.id.btn_mode_switch);
         btnUnstuck = findViewById(R.id.btn_unstuck);
         tvModeIndicator = findViewById(R.id.tv_mode_indicator);
+        tvBearingIndicator = findViewById(R.id.tv_bearing_indicator);
+        tvNextPoint = findViewById(R.id.tv_next_point);
         tvHudTime = findViewById(R.id.tv_hud_time);
         tvHudSteps = findViewById(R.id.tv_hud_steps);
         tvHudWeather = findViewById(R.id.tv_hud_weather);
@@ -2762,28 +2773,214 @@ public class MainActivity extends Activity implements SensorEventListener {
                 fix.getLatitude(), fix.getLongitude());
         requestMapData(fix.getLatitude(), fix.getLongitude());
         float speedMs = derivedSpeedMs(fix);
+        // Spec 019, slice 1 (transición): con camino activo, el rumbo
+        // NO pisa la cruceta: la llevan los pasos (onPathDirection).
+        // Sin camino, el conductor por rumbo es el fallback hasta que
+        // la 005 pinne la rejilla de colisión; cuando la rejilla
+        // exista, este fallback se retira (spec 021, R1/R6).
+        // Encargo calle 12 dic: en pausa segura el conductor por
+        // rumbo vuelve a mandar (locomoción libre, ruta pausada).
+        // Ruta oculta (opcion 1 de Miguel): en caminata libre el
+        // destino de borde/salida por rumbo+Meta manda por pasos
+        // reales; solo sin rejilla/salida (declarado en log/HUD) o en
+        // pausa segura/evento conduce el fallback por rumbo.
+        if (gameEngine != null && speedMs > 0.5f
+                && !gameEngine.isSafeModePaused()
+                && !emulatorNeedsInput()) {
+            float bearingNow = derivedBearingDeg(fix);
+            float metaBearing = Float.NaN;
+            NextPointGuide guide = gameEngine.getNextPointGuide();
+            RouteNode node = guide != null ? guide.nextNode() : null;
+            if (node != null) {
+                metaBearing = HiddenRoutePlanner.initialBearingDeg(
+                        fix.getLatitude(), fix.getLongitude(),
+                        node.lat, node.lon);
+            }
+            float desired = HiddenRoutePlanner.desiredBearingDeg(
+                    !Float.isNaN(bearingNow), bearingNow, metaBearing);
+            gameEngine.ensureHiddenRoute(desired);
+        }
+        boolean fallbackDrives = gameEngine == null || !gameEngine.hasActivePath()
+                || gameEngine.isSafeModePaused();
         if (gameRenderer != null && speedMs > 0.5f) {
             float bearing = derivedBearingDeg(fix);
-            gameRenderer.noteMovement(bearing);
-            // VISION.md: caminar tú mueve al personaje del juego (híbrido).
-            // El bearing GPS se traduce a la cruceta de la ROM.
-            // Spec 019, slice 1 (transición): con camino activo, el rumbo
-            // NO pisa la cruceta: la llevan los pasos (onPathDirection).
-            // Sin camino, el conductor por rumbo sigue como antes, para
-            // no dejar el GPS sin conductor hasta que la 005 pinne la
-            // rejilla de colisión. Cuando la rejilla exista, este
-            // fallback se retira y el camino será el único conductor GPS.
-            // Encargo calle 12 dic: en pausa segura el conductor por
-            // rumbo vuelve a mandar (locomoción libre, ruta pausada).
-            if (gameEngine == null || !gameEngine.hasActivePath()
-                    || gameEngine.isSafeModePaused()) {
-                applyJoypadFromBearing(bearing);
+            boolean bearingValid = !Float.isNaN(bearing);
+            // Spec 021 (R4): sin rumbo valido no se inventa direccion,
+            // ni para la cruceta ni para el marcador del mapa.
+            if (bearingValid) gameRenderer.noteMovement(bearing);
+            if (!fallbackDrives) {
+                bearingDriver.reset();
+            } else if (emulatorNeedsInput()) {
+                // Spec 021 (R5): en evento manda el joystick del slice
+                // 5. El conductor cede la cruceta una vez y no la pisa
+                // mientras el evento pida input. El reset va siempre
+                // (tambien en liberacion R3) para que no quede una
+                // perpendicular vieja al salir del evento.
+                boolean wasPressing = bearingDriver.isPressing();
+                bearingDriver.reset();
+                if (wasPressing) releaseJoypad();
+            } else {
+                tickBearingDriver(bearingValid, bearing, true);
             }
-        } else if (gameEngine == null || !gameEngine.hasActivePath()
-                || gameEngine.isSafeModePaused()) {
+        } else if (fallbackDrives && !emulatorNeedsInput()) {
+            bearingDriver.reset();
             releaseJoypad();
+        } else {
+            // En evento parado la cruceta es del joystick (slice 5):
+            // soltarla aqui cada segundo le quitaria la direccion
+            // sostenida en combate/menu. Solo se resetea el conductor.
+            bearingDriver.reset();
         }
+        refreshBearingIndicator();
         lastAvatarFix = fix;
+    }
+
+    /**
+     * Spec 021: un tick del conductor por rumbo. Traduce su salida a
+     * la cruceta y programa el despertar de la liberacion R3 (300 ms)
+     * sin esperar al siguiente sync del HUD. La posicion ROM sale de
+     * getCurrentMap (solo lectura): sin ella el conductor aplica
+     * histeresis pero no detecta atasco.
+     */
+    private void tickBearingDriver(boolean bearingValid, float bearing, boolean moving) {
+        int[] rom = gameEngine != null ? gameEngine.getCurrentMap() : null;
+        boolean romValid = rom != null && rom.length >= 4;
+        int romKey = romValid ? rom[0] * 100000 + rom[1] : 0;
+        BearingDriver.Output out = bearingDriver.tick(
+                System.currentTimeMillis(), bearingValid, bearing, moving,
+                romValid, romValid ? rom[3] : 0, romValid ? rom[2] : 0, romKey);
+        if (out.action == BearingDriver.Action.PRESS) {
+            setDirBits(out.direction.dirBits());
+        } else {
+            setDirBits(0xF0);
+        }
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(bearingWake);
+            if (out.wakeAtMs > 0) {
+                long delay = out.wakeAtMs - System.currentTimeMillis();
+                hudHandler.postDelayed(bearingWake, Math.max(0L, delay));
+            }
+        }
+        refreshBearingIndicator();
+    }
+
+    /** Despertar de la liberacion R3: tick con el fix mas reciente. */
+    private final Runnable bearingWake = new Runnable() {
+        @Override
+        public void run() {
+            if (gameEngine == null) return;
+            if (gameEngine.getControlModeManager().getCurrentMode()
+                    != ControlModeManager.ControlMode.GPS_REAL
+                    || (gameEngine.hasActivePath()
+                            && !gameEngine.isSafeModePaused())
+                    || emulatorNeedsInput()) {
+                // La liberacion R3 no sobrevive a un evento/modo/camino:
+                // sin reset quedaria una perpendicular vieja al volver.
+                bearingDriver.reset();
+                return;
+            }
+            android.location.Location fix = getLastLocationFix();
+            if (fix == null || derivedSpeedMs(fix) <= 0.5f) {
+                bearingDriver.reset();
+                return;
+            }
+            float bearing = derivedBearingDeg(fix);
+            tickBearingDriver(!Float.isNaN(bearing), bearing, true);
+        }
+    };
+
+    /**
+     * Spec 021 (R5): indicador de rumbo no interactivo. Visible solo
+     * en mapa GPS Real con fix y sin evento (ControlsPolicy); con
+     * camino activo manda el camino (y se ve Desatorar), asi que el
+     * indicador se oculta. Muestra la cardinal retenida por el
+     * conductor: la evidencia visible del atasco en la caminata.
+     */
+    private void refreshBearingIndicator() {
+        if (tvBearingIndicator == null || gameEngine == null) return;
+        boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
+                == ControlModeManager.ControlMode.SOFA;
+        boolean pathDrives = gameEngine.hasActivePath() && !gameEngine.isSafeModePaused();
+        boolean visible = !pathDrives && ControlsPolicy.bearingIndicatorVisible(
+                sofa, getLastLocationFix() != null, emulatorNeedsInput());
+        tvBearingIndicator.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        Pathfinder.Direction retained = bearingDriver.retainedDirection();
+        String hidden = gameEngine.hiddenRouteStatus();
+        if (hidden != null && hidden.contains("fallback")) {
+            tvBearingIndicator.setText("Ruta oculta: " + hidden);
+        } else if (bearingDriver.isPaused()) {
+            tvBearingIndicator.setText("Rumbo: pausa (atasco)");
+        } else if (retained == null) {
+            tvBearingIndicator.setText("Rumbo: —");
+        } else {
+            tvBearingIndicator.setText("Rumbo: " + cardinalLabel(retained));
+        }
+    }
+
+    /**
+     * Spec 022: etiqueta de distancia al punto siguiente y paso del
+     * marcador al renderer. Visible en GPS Real y en Sofá mientras
+     * haya ruta activa (es información, no un control: no compite
+     * con el joystick en eventos como el indicador de rumbo). En
+     * GPS Real la distancia sale del fix vivo y solo si es fresco
+     * (≤10 s); en Sofá sale de la posición simulada del mapa, que
+     * se mueve con el joystick y no puede quedarse vieja. Solo hilo
+     * UI (HUD y joystick).
+     */
+    private void refreshNextPoint() {
+        if (tvNextPoint == null || gameEngine == null) return;
+        NextPointGuide guide = gameEngine.getNextPointGuide();
+        if (guide == null) {
+            tvNextPoint.setVisibility(View.GONE);
+            if (gameRenderer != null) gameRenderer.setNextPoint(0, 0, 0, false);
+            return;
+        }
+        boolean sofa = gameEngine.getControlModeManager().getCurrentMode()
+                == ControlModeManager.ControlMode.SOFA;
+        double distance = Double.NaN;
+        float accuracyM = Float.NaN;
+        if (sofa) {
+            double[] coords = gameEngine.getControlModeManager()
+                    .getCurrentCoordinates();
+            if (coords != null) {
+                distance = guide.distanceToNextM(coords[0], coords[1]);
+            }
+        } else {
+            android.location.Location fix = getLastLocationFix();
+            if (fix != null && NextPointGuide.isFresh(
+                    fix.getTime(), System.currentTimeMillis())) {
+                distance = guide.distanceToNextM(
+                        fix.getLatitude(), fix.getLongitude());
+                // Sin hasAccuracy, getAccuracy() devuelve 0: eso es
+                // precisión desconocida, no precisión perfecta.
+                accuracyM = fix.hasAccuracy() ? fix.getAccuracy() : Float.NaN;
+            }
+        }
+        tvNextPoint.setText(sofa
+                ? NextPointGuide.distanceLabel(guide.isFinished(), distance)
+                : NextPointGuide.distanceLabel(guide.isFinished(), distance,
+                        accuracyM, guide.nextNode()));
+        tvNextPoint.setVisibility(View.VISIBLE);
+        if (gameRenderer != null) {
+            RouteNode node = guide.nextNode();
+            if (node != null) {
+                gameRenderer.setNextPoint(node.lat, node.lon,
+                        NextPointGuide.effectiveRadiusM(node), true);
+            } else {
+                gameRenderer.setNextPoint(0, 0, 0, false);
+            }
+        }
+    }
+
+    /** Flecha + punto cardinal de una direccion retenida (R5). */
+    private static String cardinalLabel(Pathfinder.Direction d) {
+        switch (d) {
+            case UP: return "▲ N";
+            case RIGHT: return "▶ E";
+            case DOWN: return "▼ S";
+            default: return "◀ O";
+        }
     }
 
     /** Velocidad del fix: la del proveedor o derivada del fix anterior. */
@@ -2796,28 +2993,18 @@ public class MainActivity extends Activity implements SensorEventListener {
         return prev.distanceTo(fix) / (dtMs / 1000f);
     }
 
-    /** Rumbo del fix: el del proveedor o derivado del fix anterior (180 si no hay). */
+    /**
+     * Rumbo del fix: el del proveedor o derivado del fix anterior.
+     * Spec 021 (R4): sin rumbo derivable devuelve NaN; prohibido el
+     * 180 por defecto de antes (direccion inventada).
+     */
     private float derivedBearingDeg(android.location.Location fix) {
         if (fix.hasBearing()) return fix.getBearing();
         android.location.Location prev = lastAvatarFix;
         if (prev != null && prev.distanceTo(fix) > 1f) {
             return prev.bearingTo(fix);
         }
-        return 180f;
-    }
-
-    /**
-     * Traduce el bearing GPS (0=N, 90=E, 180=S, 270=W) a la cruceta de la ROM.
-     * Gen 1/2 camina ortogonal: se presiona la cardinal dominante.
-     */
-    private void applyJoypadFromBearing(float bearingDeg) {
-        float b = ((bearingDeg % 360f) + 360f) % 360f;
-        int bits = 0xF0;
-        if (b >= 315f || b < 45f) bits &= ~0x40;        // N â†’ UP
-        else if (b >= 45f && b < 135f) bits &= ~0x10;   // E â†’ RIGHT
-        else if (b >= 135f && b < 225f) bits &= ~0x80;  // S â†’ DOWN
-        else bits &= ~0x20;                             // W â†’ LEFT
-        setDirBits(bits);
+        return Float.NaN;
     }
 
     /**
@@ -3133,10 +3320,18 @@ public class MainActivity extends Activity implements SensorEventListener {
                     if (mag < 0.15) return; // zona muerta: sin deriva
                     double stepM = SOFA_WALK_MPS * dt * Math.min(1.0, mag);
                     double[] coords = gameEngine.getControlModeManager().getCurrentCoordinates();
-                    double newLat = coords[0] + (y / mag * stepM) / 111320.0;
-                    double newLon = coords[1] + (x / mag * stepM)
-                            / (111320.0 * Math.cos(Math.toRadians(coords[0])));
+                    // ControlsPolicy.sofaStep: y del joystick es
+                    // positivo hacia abajo; arriba = norte = lat sube.
+                    double[] stepped = ControlsPolicy.sofaStep(
+                            coords[0], coords[1], x, y, stepM);
+                    double newLat = stepped[0];
+                    double newLon = stepped[1];
                     gameEngine.getControlModeManager().updateSimulatedPosition(newLat, newLon);
+                    // Spec 022: en Sofá la geovalla se evalúa contra la
+                    // posición del mapa y la distancia se refresca al
+                    // instante (el gate de Sofá prueba el resaltado).
+                    gameEngine.guideOnSimulatedPosition(newLat, newLon);
+                    refreshNextPoint();
                     // RULES Â§3: el joystick mueve el mapa pero jamÃ¡s toca pasos.
                     requestMapData(newLat, newLon);
                     if (gameRenderer != null) {
@@ -3180,6 +3375,11 @@ public class MainActivity extends Activity implements SensorEventListener {
             sofaLoc.setLatitude(lat);
             sofaLoc.setLongitude(lon);
             gameEngine.getControlModeManager().updateSimulatedPosition(sofaLoc.getLatitude(), sofaLoc.getLongitude());
+            // Spec 022: entrar a Sofá ya evalúa la geovalla y pinta la
+            // distancia desde la posición inicial del mapa.
+            gameEngine.guideOnSimulatedPosition(
+                    sofaLoc.getLatitude(), sofaLoc.getLongitude());
+            refreshNextPoint();
             requestMapData(sofaLoc.getLatitude(), sofaLoc.getLongitude());
         } else if (newMode == ControlModeManager.ControlMode.GPS_REAL) {
             syncAvatarToRealGps();
@@ -3376,6 +3576,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 sofa, getLastLocationFix() != null, emulatorNeedsInput());
         joystickView.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) joystickView.bringToFront();
+        // Spec 021 (R5): el indicador de rumbo es la otra cara de esta
+        // puerta: donde el joystick se oculta en GPS Real, el
+        // indicador muestra la cardinal retenida.
+        refreshBearingIndicator();
     }
 
     private void setupHudUpdater() {
@@ -3413,6 +3617,11 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         // Avatar siempre en GPS fÃ­sico en vivo (anti-teletransporte).
         syncAvatarToRealGps();
+        // Spec 022: la distancia a la meta se recalcula con el fix
+        // vivo en cada tick del HUD (y al instante en Sofá, ver
+        // joystick); sin fix fresco muestra «—», nunca un número
+        // congelado.
+        refreshNextPoint();
         // Spec 019, slice 2 (M7): el botón Desatorar solo se ve con
         // camino activo; el HUD lo refresca cada segundo.
         updateUnstuckButton();
@@ -3819,7 +4028,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (glSurfaceView != null) glSurfaceView.onPause();
         android.view.Choreographer.getInstance().removeFrameCallback(vsyncCallback);
         if (gameEngine != null) gameEngine.pause();
-        if (hudHandler != null) hudHandler.removeCallbacks(hudUpdater);
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(hudUpdater);
+            hudHandler.removeCallbacks(bearingWake);
+        }
         releaseRouteAutoAction();
         stopFramePump();
         unregisterStepCounter();
@@ -3853,7 +4065,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (osmFetcher != null) osmFetcher.shutdown();
         // Puerta de Intro: onCreate pudo salir antes de inicializar el motor.
         if (gameEngine != null) gameEngine.stop();
-        if (hudHandler != null) hudHandler.removeCallbacks(hudUpdater);
+        if (hudHandler != null) {
+            hudHandler.removeCallbacks(hudUpdater);
+            hudHandler.removeCallbacks(bearingWake);
+        }
         stopFramePump();
     }
 
@@ -4088,6 +4303,21 @@ public class MainActivity extends Activity implements SensorEventListener {
                 map.setRouteNodes(nodes);
                 pendingRoute = null;
             }
+        }
+
+        // Spec 022: punto siguiente (hilo UI → hilo GL por volatile;
+        // se aplica al mapa en cada frame, nazca cuando nazca).
+        private volatile boolean nextActive = false;
+        private volatile double nextLat = 0.0;
+        private volatile double nextLon = 0.0;
+        private volatile double nextRadiusM = 0.0;
+
+        public void setNextPoint(double lat, double lon, double radiusM,
+                boolean active) {
+            nextLat = lat;
+            nextLon = lon;
+            nextRadiusM = radiusM;
+            nextActive = active;
         }
 
         private volatile java.util.List<RouteNode> pendingRoute = null;
@@ -4675,6 +4905,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                             lat = osmCenterLat;
                             lon = osmCenterLon;
                         }
+                        // Spec 022: el marcador se publica al mapa en
+                        // cada frame (volatile, sin coste si no cambió
+                        // el nodo: el renderer solo guarda los valores).
+                        map.setNextPoint(nextLat, nextLon, nextRadiusM,
+                                nextActive);
                         map.draw(lat, lon);
                     }
                     if (gridProgram != 0) {

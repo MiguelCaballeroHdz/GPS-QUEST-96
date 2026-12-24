@@ -99,7 +99,7 @@ public final class RouteAutoAction {
 
     /**
      * Byte de cruceta (bits 4-7) para la cardinal dominante de un rumbo.
-     * Mismos cuadrantes que {@code MainActivity.applyJoypadFromBearing}:
+     * Mismos cuadrantes que {@link BearingDriver#dominant(float)}:
      * N→UP, E→RIGHT, S→DOWN, W→LEFT. Los demás bits quedan en 1 (sin
      * pulsar); el llamador combina con {@link #BTN_A} si toca.
      */

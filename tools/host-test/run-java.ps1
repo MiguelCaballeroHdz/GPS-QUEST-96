@@ -43,12 +43,15 @@ $sources = @($stubs) + @(
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteGenerator.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteValidator.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteProgress.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\NextPointGuide.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteAutoAction.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionPermission.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\CollisionGrid.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\Pathfinder.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\PathFollower.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\UnstuckHandler.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\BearingDriver.java"),
+    (Join-Path $root "app\src\main\java\com\gpsquest96\route\HiddenRoutePlanner.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\SafeModeGuard.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\ui\ViewModeContract.java"),
     (Join-Path $root "app\src\main\java\com\gpsquest96\route\RouteBundle.java"),
@@ -68,10 +71,13 @@ $sources = @($stubs) + @(
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteValidatorHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteProgressHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\NextPointGuideHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteAutoActionHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\PathfinderHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\PathFollowerHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\UnstuckHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\BearingDriverHostTest.java"),
+    (Join-Path $PSScriptRoot "java\test\hosttest\HiddenRoutePlannerHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\SafeModeHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\ModeContractHostTest.java"),
     (Join-Path $PSScriptRoot "java\test\hosttest\RouteBundleHostTest.java"),
@@ -125,6 +131,11 @@ if ($code -eq 0) {
 }
 
 if ($code -eq 0) {
+    & $java -cp "$out;$jsonJar" hosttest.NextPointGuideHostTest
+    $code = $LASTEXITCODE
+}
+
+if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" hosttest.RouteAutoActionHostTest
     $code = $LASTEXITCODE
 }
@@ -141,6 +152,8 @@ if ($code -eq 0) {
 
 if ($code -eq 0) {
     & $java -cp "$out;$jsonJar" hosttest.UnstuckHostTest
+    & $java -cp "$out;$jsonJar" hosttest.BearingDriverHostTest
+& $java -cp "$out;$jsonJar" hosttest.HiddenRoutePlannerHostTest
     & $java -cp "$out;$jsonJar" hosttest.SafeModeHostTest
 & $java -cp "$out;$jsonJar" hosttest.ModeContractHostTest
     $code = $LASTEXITCODE

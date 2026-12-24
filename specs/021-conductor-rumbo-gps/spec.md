@@ -1,8 +1,11 @@
 # Spec 021 — Conductor por rumbo GPS sin atasco retenido
 
-Estado: BORRADOR para revisión de Miguel (sesión 2026-12-18 06:00).
-No autoriza código hasta su visto bueno; la corrección ya asentada a
-Takamura en MAPA-GENERAL (17 dic) se implementa contra estos criterios.
+Estado: APROBADA por Miguel el 2026-12-18 18:55 CST (visto bueno +
+R5 con indicador de rumbo no interactivo) e IMPLEMENTADA en host en
+el tramo #35 (revista 20:30 del 2026-12-18): criterios host 1–4
+verdes (`BearingDriverHostTest` 51 comprobaciones,
+`ControlsPolicyHostTest` 17). Criterios POCO 5–7 pendientes del gate
+de calle de Miguel sobre la punta #35; nada probado en PC/POCO.
 
 ## Problema verificado en calle (17 dic 2026, POCO de Miguel)
 
@@ -55,9 +58,12 @@ no el pathfinder de la 019:
 - R4. Sin rumbo válido no hay cardinal: se libera la cruceta; prohibido
   el 180° por defecto.
 - R5. En mapa GPS Real el joystick no se ve ni se mueve con el GPS.
-  Indicador de rumbo no interactivo solo si Miguel lo aprueba
-  (decisión pendiente: oculto vs indicador). En eventos (combate/
-  menú/pausa) controles automáticos como ya hace el slice 5.
+  Indicador de rumbo no interactivo (aprobado por Miguel el
+  2026-12-18; la alternativa de joystick simplemente oculto quedó
+  descartada): muestra la cardinal retenida por el conductor. En
+  eventos (combate/menú/pausa) controles automáticos como ya hace
+  el slice 5, y el conductor cede la cruceta mientras el evento
+  pide input.
 - R6. Con camino activo (post-005) el rumbo sigue sin pisar la cruceta
   y este fallback se retira; la spec 019 no se reabre.
 
@@ -83,4 +89,4 @@ POCO (Miguel, build sobre la punta de código vigente):
 ## Fuera de alcance
 
 - Volcado 005, criterios 6/8 de la 019, `map_id` (sigue provisional),
-  gate 009 ruta 29, fusión de la fila #14→#31 (decide Miguel).
+  gate 009 ruta 29, fusión de la fila #14→#35 (decide Miguel).

@@ -107,6 +107,8 @@ public final class RouteProgress {
     public final Route route;
 
     private int posicion;
+    /** Índice de la guía del punto siguiente (spec 022); ver NextPointGuide. */
+    private int guia;
     private final BitSet resolved;
     /** Nodos pendientes saltados a mano (slice 6b): nunca resueltos. */
     private final BitSet skipped;
@@ -118,6 +120,7 @@ public final class RouteProgress {
         if (route.nodes.isEmpty()) throw new IllegalArgumentException("ruta sin nodos");
         this.route = route;
         this.posicion = 0;
+        this.guia = 0;
         this.resolved = new BitSet(route.nodes.size());
         this.skipped = new BitSet(route.nodes.size());
         this.updatedAtMs = System.currentTimeMillis();
@@ -125,8 +128,14 @@ public final class RouteProgress {
 
     private RouteProgress(Route route, int posicion, BitSet resolved,
             BitSet skipped, long updatedAtMs) {
+        this(route, posicion, posicion, resolved, skipped, updatedAtMs);
+    }
+
+    private RouteProgress(Route route, int posicion, int guia,
+            BitSet resolved, BitSet skipped, long updatedAtMs) {
         this.route = route;
         this.posicion = posicion;
+        this.guia = guia;
         this.resolved = resolved;
         this.skipped = skipped;
         this.updatedAtMs = updatedAtMs;
@@ -135,6 +144,23 @@ public final class RouteProgress {
     /** Índice del nodo actual (0..N; N = ruta terminada). */
     public int getPosition() {
         return posicion;
+    }
+
+    /**
+     * Índice guardado de la guía del punto siguiente (spec 022, 0..N).
+     * Vive en el mismo archivo que el resto del progreso para que el
+     * resaltado sobreviva cierre/reinicio con el mismo guardado
+     * atómico; la lógica de avance es de {@link NextPointGuide}.
+     */
+    public int getGuideIndex() {
+        return guia;
+    }
+
+    /** Guarda el índice de la guía (recortado a 0..N) y marca el cambio. */
+    public void setGuideIndex(int index) {
+        if (index < 0) index = 0;
+        guia = Math.min(index, route.nodes.size());
+        updatedAtMs = System.currentTimeMillis();
     }
 
     /** Número de nodos de la ruta. */
@@ -416,7 +442,8 @@ public final class RouteProgress {
             first = false;
             sb.append(i);
         }
-        sb.append("],\"updated_at\":").append(updatedAtMs).append('}');
+        sb.append("],\"guia\":").append(guia)
+                .append(",\"updated_at\":").append(updatedAtMs).append('}');
         return sb.toString();
     }
 
@@ -497,8 +524,19 @@ public final class RouteProgress {
                 skipped.set(idx);
             }
         }
+        // Spec 022: "guia" es opcional (los progresos guardados antes
+        // no lo traen): sin él, la guía arranca en `posicion`. Si
+        // viene, se valida el rango como el resto.
+        int guia = posicion;
+        if (root.has("guia")) {
+            guia = root.optInt("guia", Integer.MIN_VALUE);
+            if (guia < 0 || guia > route.nodes.size()) {
+                throw new RouteFormatException("progreso con guia fuera de rango: "
+                        + guia);
+            }
+        }
         long updatedAt = root.optLong("updated_at", 0L);
-        return new RouteProgress(route, posicion, resolved, skipped, updatedAt);
+        return new RouteProgress(route, posicion, guia, resolved, skipped, updatedAt);
     }
 
     /** Archivo del progreso: {@code <dir>/progress_<rom_key>.json}. */

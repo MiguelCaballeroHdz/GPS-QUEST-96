@@ -54,6 +54,20 @@ public final class ControlsPolicy {
     }
 
     /**
+     * Indicador de rumbo no interactivo (spec 021, R5 aprobada por
+     * Miguel el 2026-12-18): en mapa GPS Real con fix y sin evento
+     * el joystick no se ve ni se mueve con el GPS; en su lugar va
+     * un indicador que muestra la cardinal retenida por el
+     * conductor por rumbo, para que cada atasco deje evidencia
+     * visible en la caminata. No recibe tacto: en eventos manda el
+     * joystick (slice 5) y en Sofa el joystick es el control.
+     */
+    public static boolean bearingIndicatorVisible(boolean sofaMode, boolean hasGpsFix,
+                                          boolean needsInput) {
+        return !sofaMode && hasGpsFix && !needsInput;
+    }
+
+    /**
      * Enrutado del tacto del joystick. En Sofa mueve mapa + cruceta
      * (comportamiento historico). En GPS Real con evento solo cruceta:
      * nunca toca la posicion simulada ni el podometro. En GPS Real en
@@ -63,5 +77,25 @@ public final class ControlsPolicy {
         if (sofaMode) return JoystickAction.MAP_AND_JOYPAD;
         if (needsInput) return JoystickAction.JOYPAD_ONLY;
         return JoystickAction.IGNORE;
+    }
+
+    /**
+     * Paso de la posicion simulada en Modo Sofa: joystick a lat/lon.
+     * El joystick entrega y positivo hacia ABAJO en pantalla
+     * (JoystickView: dy = touchY - centerY), asi que empujar hacia
+     * arriba (y negativo) es norte: la latitud SUBE. Antes el
+     * cableado sumaba +y a la latitud y el mapa caminaba al reves
+     * en norte-sur mientras la cruceta de la ROM iba bien
+     * (auditoria sesion GPS 2026-12-21, video de atasco 2026-12-20).
+     * Devuelve {lat, lon} nuevos; sin magnitud devuelve el origen.
+     */
+    public static double[] sofaStep(double lat, double lon,
+            float x, float y, double stepM) {
+        double mag = Math.sqrt(x * x + y * y);
+        if (mag == 0.0 || stepM == 0.0) return new double[]{lat, lon};
+        double newLat = lat + (-y / mag * stepM) / 111320.0;
+        double newLon = lon + (x / mag * stepM)
+                / (111320.0 * Math.cos(Math.toRadians(lat)));
+        return new double[]{newLat, newLon};
     }
 }
