@@ -11,6 +11,7 @@ import com.gpsquest96.gps.OsmDataFetcher;
 import com.gpsquest96.gps.WeatherData;
 import com.gpsquest96.gps.WeatherService;
 import com.gpsquest96.route.CollisionGrid;
+import com.gpsquest96.route.HiddenRoutePlanner;
 import com.gpsquest96.route.PathFollower;
 import com.gpsquest96.route.Pathfinder;
 import com.gpsquest96.route.Route;
@@ -110,6 +111,19 @@ public class GameEngine {
     // handler lleva el enfriamiento del botón; el auto-desatorar se
     // decide en consumePathStep con la señal del PathFollower.
     private final UnstuckHandler unstuckHandler = new UnstuckHandler();
+
+    // Ruta oculta (opcion 1 de Miguel, 2026-12-23): destino de
+    // borde/salida por rumbo+Meta calculado por HiddenRoutePlanner,
+    // sin dibujar camino. hiddenActive distingue este camino del
+    // destino elegido por el jugador (M5): el atasco de la ruta
+    // oculta recalcula excluyendo la casilla bloqueada, no prueba
+    // perpendiculares (ping-pong descartado por Miguel).
+    private final HiddenRoutePlanner.Policy hiddenPolicy =
+            new HiddenRoutePlanner.Policy();
+    private volatile boolean hiddenActive = false;
+    private volatile String hiddenStatus = "";
+    private volatile float hiddenPolicyBearingDeg = Float.NaN;
+    private String lastHiddenLogKey = "";
 
     // Spec 019, slice 3: Modo Seguro en runtime (M9). La guarda lleva el
     // estado (pausado o no, con histéresis); la evalúa MainActivity en
@@ -929,6 +943,8 @@ public class GameEngine {
         }
         synchronized (pathLock) {
             pathFollower = new PathFollower(grid, path, map[3], map[2], tileX, tileY);
+            hiddenActive = false;
+            hiddenPolicy.clear();
         }
         Log.i(TAG, "019 camino activo: " + path.size() + " pasos a ("
                 + tileX + "," + tileY + ") en " + map[0] + "/" + map[1]);
@@ -939,6 +955,87 @@ public class GameEngine {
     public void clearPath() {
         synchronized (pathLock) {
             pathFollower = null;
+            hiddenActive = false;
+            hiddenPolicy.clear();
+        }
+    }
+
+    /** Estado declarado de la ruta oculta para HUD/log (M4). */
+    public String hiddenRouteStatus() {
+        return hiddenStatus;
+    }
+
+    private void noteHiddenStatus(String status, String logKey) {
+        hiddenStatus = status;
+        if (!logKey.equals(lastHiddenLogKey)) {
+            lastHiddenLogKey = logKey;
+            Log.i(TAG, "ruta oculta: " + status);
+        }
+    }
+
+    /**
+     * Ruta oculta (opcion 1): asegura camino activo en caminata
+     * libre GPS Real. Recalcula solo por eventos (sin ruta, mapa
+     * nuevo, giro sostenido >=45, fin de ruta); el atasco recalcula
+     * en consumePathStep excluyendo la casilla bloqueada. Sin
+     * rejilla o sin salida en la direccion deseada devuelve false y
+     * declara el fallback en log/HUD: nunca ruta inventada (M4).
+     * Un destino fijado por el jugador (M5) no se pisa.
+     *
+     * @return true si la ruta oculta manda la cruceta por pasos.
+     */
+    public boolean ensureHiddenRoute(float desiredBearingDeg) {
+        if (emulatorBridge == null || safeModePaused) return false;
+        if (Float.isNaN(desiredBearingDeg)) {
+            noteHiddenStatus("sin rumbo (fallback por rumbo)",
+                    "sin-rumbo");
+            return hasActivePath() && hiddenActive;
+        }
+        int[] map = emulatorBridge.getCurrentMap();
+        if (map == null || map.length < 4) return false;
+        int mapKey = map[0] * 100000 + map[1];
+        synchronized (pathLock) {
+            boolean active = pathFollower != null
+                    && !pathFollower.isFinished();
+            if (active && !hiddenActive) return false; // destino M5
+            HiddenRoutePlanner.Reason reason = hiddenPolicy.decide(
+                    active, mapKey, desiredBearingDeg);
+            if (active && reason == HiddenRoutePlanner.Reason.NONE) {
+                return true;
+            }
+            CollisionGrid grid = emulatorBridge.getCollisionGrid(
+                    map[0], map[1]);
+            if (grid == null) {
+                pathFollower = null;
+                hiddenActive = false;
+                noteHiddenStatus("sin rejilla " + map[0] + "/" + map[1]
+                        + " (fallback por rumbo)",
+                        "sin-rejilla-" + mapKey);
+                return false;
+            }
+            HiddenRoutePlanner.Plan plan = HiddenRoutePlanner.plan(
+                    grid, map[3], map[2], desiredBearingDeg, -1, -1);
+            if (plan == null) {
+                pathFollower = null;
+                hiddenActive = false;
+                noteHiddenStatus("sin salida en direccion "
+                        + Math.round(desiredBearingDeg)
+                        + " (fallback por rumbo)",
+                        "sin-salida-" + mapKey + "-"
+                                + Math.round(desiredBearingDeg / 45f));
+                return false;
+            }
+            pathFollower = new PathFollower(grid, plan.path,
+                    map[3], map[2], plan.destX, plan.destY);
+            hiddenActive = true;
+            hiddenPolicy.noteRoute(mapKey, desiredBearingDeg);
+            hiddenPolicyBearingDeg = desiredBearingDeg;
+            noteHiddenStatus("activa " + reason + ": " + plan.path.size()
+                    + " pasos a (" + plan.destX + "," + plan.destY
+                    + ") rumbo " + Math.round(desiredBearingDeg),
+                    "activa-" + mapKey + "-" + plan.destX + ","
+                            + plan.destY + "-" + reason);
+            return true;
         }
     }
 
@@ -1034,7 +1131,42 @@ public class GameEngine {
             }
             long nowMs = System.currentTimeMillis();
             pathFollower.noteRomPosition(map[3], map[2], nowMs);
-            if (pathFollower.isStuck(nowMs) && !pathFollower.hasUnstickAttempt()) {
+            if (pathFollower.isStuck(nowMs) && hiddenActive
+                    && !pathFollower.hasUnstickAttempt()) {
+                // Ruta oculta atascada 3 s: recalcular el BFS desde la
+                // casilla ROM excluyendo la casilla que no se pudo
+                // pisar (NPC/puerta que la rejilla no ve). Nada de
+                // perpendicular ciega: el BFS conoce la colision y
+                // sale por la entrada/salida real o declara pausa.
+                pathFollower.markUnstickAttempted();
+                Pathfinder.Direction blockedDir =
+                        pathFollower.nextDirection();
+                int bx = blockedDir != null ? map[3] + blockedDir.dx : -1;
+                int by = blockedDir != null ? map[2] + blockedDir.dy : -1;
+                float desired = hiddenPolicyBearingDeg;
+                HiddenRoutePlanner.Plan plan = Float.isNaN(desired)
+                        ? null : HiddenRoutePlanner.plan(
+                                pathFollower.grid(), map[3], map[2],
+                                desired, bx, by);
+                if (plan != null) {
+                    pathFollower = new PathFollower(pathFollower.grid(),
+                            plan.path, map[3], map[2],
+                            plan.destX, plan.destY);
+                    noteHiddenStatus("atasco: recalculo sin (" + bx + ","
+                            + by + "), " + plan.path.size()
+                            + " pasos a (" + plan.destX + ","
+                            + plan.destY + ")",
+                            "atasco-" + bx + "," + by + "-" + nowMs);
+                    direction = pathFollower.consumeStep();
+                } else {
+                    noteHiddenStatus("atasco sin ruta alterna en ("
+                            + map[3] + "," + map[2] + ") (pausa)",
+                            "atasco-pausa-" + map[3] + "," + map[2]);
+                    pathFollower = null;
+                    hiddenActive = false;
+                    pathPaused = true;
+                }
+            } else if (pathFollower.isStuck(nowMs) && !pathFollower.hasUnstickAttempt()) {
                 pathFollower.markUnstickAttempted();
                 Pathfinder.Direction lateral = UnstuckHandler.lateralStep(
                         pathFollower.grid(), map[3], map[2],
