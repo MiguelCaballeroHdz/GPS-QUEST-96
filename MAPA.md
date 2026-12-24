@@ -19,11 +19,265 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-18)
+## Estado actual (2026-12-23)
+
+- **Ruta oculta opcion 1 implementada (2026-12-23, eleccion de
+  Miguel relay Saul; PR #47 apilado sobre el #46, fila
+  #14 -> ... -> #45 -> #46 -> #47):** clase pura nueva
+  `HiddenRoutePlanner` (un BFS sobre `CollisionGrid` elige destino
+  oculto de borde/salida en la direccion rumbo GPS 0.65 + Meta
+  0.35, penaliza desvio lateral, premia borde; direcciones
+  consumidas un paso real = una casilla por `PathFollower`, sin
+  dibujar camino ni flecha en el mapa de ciudad).
+  `GameEngine.ensureHiddenRoute` recalcula solo por eventos (sin
+  ruta, cambio de mapa, giro sostenido >=45 grados en 2 syncs, fin
+  de ruta) y el atasco de 3 s recalcula excluyendo la casilla
+  bloqueada, sin perpendicular ciega; cero costo por frame en
+  regimen. Sin rejilla o sin salida: fallback por rumbo declarado
+  en log/HUD («Ruta oculta: sin rejilla/sin salida (fallback por
+  rumbo)»), nunca ruta inventada (M4); destino del jugador (M5),
+  pausa segura y eventos no se pisan. El commit congelado
+  `97e4c40` no entro tal cual: su arreglo del reloj R3 quedo
+  rehecho y revisado dentro de este tramo y `BearingDriver` es
+  solo el fallback declarado. Disco de borde spec 022: borde
+  interior 0.90 -> 0.82 NDC, disco ry 0.038 -> 0.052 y anillo de
+  pulso con la fase de 1600 ms del disco en pantalla, sin flecha.
+  Verificado: espejo Python del planificador en laberinto 9x7
+  (destino borde NE en 28 pasos sin atravesar paredes, recalculo
+  evitando la casilla bloqueada, sin destino mirando fuera) y
+  host test nuevo `HiddenRoutePlannerHostTest` registrado en
+  `run-java.sh`/`.ps1`, `IllustratedMapHostTest` crece con
+  borde/disco/pulso; sin JDK en la VM la suite Java no se afirma
+  corrida aqui. Sin cambios Gradle ni recursos. NO probado en
+  PC/POCO: la rejilla real depende del volcado 005 y si el mapa
+  no la trae se vera el fallback declarado. Gate que cierra
+  (Miguel): video continuo desde el mismo punto, GPS Real sin
+  tocar pantalla, salir de la zona a otra area sin regresar por
+  sus pasos, captura casilla/mapa inicio/salida + log de ruta, y
+  con Meta >1 km captura del disco de borde con pulso hacia el
+  punto; fusion en orden por Miguel tras el gate. Candado
+  retirado al cerrar este tramo.
+
+- **Diagnóstico Vista Juego, video de Miguel 2026-12-23 15:07
+  (build #45 `0075a84` en su POCO; convive con el gate Modo Sofá
+  PASA completo de ese día, no lo borra):** jaló pasos 111→777,
+  Meta 3.9→3.7 km, rumbo cambia, dos combates completos con
+  controles y regreso al mapa. NO cerró: (1) avatar pegado contra
+  árboles/NPC largos tramos con pasos subiendo; (2) punto siguiente
+  resaltado no visible en el mapa con Meta a 3.7 km. Diagnóstico
+  con código leído en la punta #45, sin afirmar probado lo no visto
+  en el video:
+  1. **Avatar pegado — defecto de código + diseño que se comunica
+     mal.** Los pasos son podómetro hardware independiente
+     (`MainActivity.onSensorChanged`, TYPE_STEP_COUNTER): suben
+     camine el avatar o no; no prueban avance del sprite. El avatar
+     de Vista Juego solo se mueve si la cruceta que presiona
+     `BearingDriver` (fallback por rumbo, tick 1/s desde
+     `syncAvatarToRealGps`, velocidad >0.5 m/s) vence la colisión
+     ROM de árboles/NPC; no hay ruta ni deslizamiento en fallback
+     (la rejilla 005 sigue sin pinnar). Defecto encontrado y
+     corregido en este tramo: `BearingDriver.adopt()` reiniciaba
+     el reloj de atasco R3 en cada adopción de cardinal por
+     histéresis; con el rumbo urbano oscilando tras una frontera
+     (adoptar cada 1-2 syncs, «el rumbo cambia» del video) el
+     anti-atasco de 3 s de inmovilidad ROM nunca disparaba y la
+     cardinal retenida empujaba contra el obstáculo sin corrección.
+     Ahora adoptar no reinicia ese reloj (la adopción inicial sí
+     arranca su ventana); host test nuevo «esquina» en
+     Evidencia adicional de Miguel (relay Saul 2026-12-23):
+     «solo estamos chocando contra las mismas paredes, todas las
+     pruebas que tenemos en video son en el mismo punto por que no
+     logramos hacer salir de ahi con el modo mapa». El modo mapa
+     no lo saca por desacople confirmado en código: la vista
+     (ViewModeContract/GameRenderer.ppuFullscreen) solo decide qué
+     se dibuja; la posición en tiles es estado de la ROM y nadie
+     la reubica al cambiar de vista ni al moverse el GPS. La
+     posición GPS/mapa (ControlModeManager) y la casilla ROM son
+     dos mundos sin puente de reubicación: al volver a Vista Juego
+     el sprite sigue en el mismo tile atrapado. En Sofá el
+     joystick mueve la posición simulada del mapa y alimenta la
+     cruceta, pero en GPS Real caminando no hay ningún mecanismo
+     que saque al sprite de su zona: el conductor por rumbo solo
+     empuja cardinales contra la colisión.
+     **Desatasco simple DESCARTADO por Miguel (2026-12-23, relay
+     Saul):** girar/perpendicular y reubicar dirección produce
+     ping-pong entre paredes (camina en sentido contrario hasta
+     la otra pared y regresa por sus pasos en bucle); el juego es
+     laberinto con entrada y salida (orilla, ladito, callejón,
+     túnel). Queda expirada por nombre la propuesta anterior de
+     este diagnóstico «reintentar la otra perpendicular cada N s»
+     y también la pausa hasta giro ≥45° como salida: ninguna de
+     las dos se implementa.
+     **FRENO de Miguel antes de código (2026-12-23, relay Saul):**
+     «Antes de que takamura escriba el código / Necesito saber
+     que va implementar / Cómo lo va implementar / Opciones
+     alternas / Tiempo de trabajo». Ninguna línea nueva se
+     implementa hasta que Miguel elija opción. El commit de
+     código ya empujado en esta rama antes del freno
+     (`97e4c40`, reloj de atasco R3 + host test) queda congelado
+     sin mover: Miguel decide si entra, se descarta o se rehace
+     dentro de la opción elegida; no se fusiona nada por él.
+     **Propuesta: ruta oculta en Vista Juego (sin dibujarla).**
+     La infraestructura ya existe y está sin conectar:
+     `CollisionGrid` (rejilla de colisión nativa por mapa, hasta
+     256x256 casillas, 1 byte por casilla),
+     `Pathfinder.findPath` (BFS puro host-testeable; los mapas
+     son pequeños, A* no aporta según su propio diseño),
+     `PathFollower` (un paso real = una dirección, anti-atasco
+     propio) y `GameEngine.setPathDestination`, que nadie llama
+     hoy en caminata libre: por eso manda el fallback por rumbo.
+     Diseño: al caminar en GPS Real, elegir destino oculto =
+     casilla transitable de borde/salida del mapa actual en la
+     dirección que combinan rumbo GPS y Meta siguiente, calcular
+     BFS sobre la rejilla y consumir direcciones con pasos reales
+     sin pintar camino ni flecha; recalcular solo al cambiar de
+     mapa, al girar el rumbo ≥45° sostenido, al agotarse la ruta
+     o al atascarse 3 s. En el mapa de ciudad nada cambia: el
+     jugador elige la calle, sin camino fijo visible ni flecha
+     principal; la ruta oculta solo atraviesa el laberinto de
+     tiles en sentido correcto. Costo desde el código real:
+     rejilla típica de mapa ROM pequeña (decenas de casillas por
+     lado; techo 256x256 = 65.536 casillas), BFS O(casillas) con
+     arreglo de padres int[w*h] — en el techo ~256 KB
+     transitorios y un barrido único por recálculo, no por frame;
+     recálculo acotado a eventos (mapa/giro/fin/atasco),
+     presupuesto por frame cero en régimen porque PathFollower
+     solo entrega una dirección por paso real. Riesgo honesto: si
+     la rejilla nativa no está disponible para el mapa actual
+     (spec 005 pendiente) o devuelve null, no hay ruta y se cae
+     al fallback actual declarándolo en log/HUD, nunca ruta
+     inventada (M4).
+     Opciones para Miguel (una recomendación):
+     A) **Ruta oculta completa sobre la infraestructura 019**
+     (recomendada): conectar destino oculto por rumbo+Meta,
+     BFS existente, recálculo por eventos, log de ruta/atasco
+     para la hoja. Tiempo estimado: 1 revista de implementación
+     + host tests, build y gate en su ventana. Cierra el
+     ping-pong por diseño: la ruta sale por la entrada/salida
+     real del laberinto.
+     B) **Ruta oculta mínima solo anti-atasco:** fallback por
+     rumbo como hoy y, al atascarse 3 s, BFS corto hasta la
+     casilla transitable más cercana en dirección del rumbo
+     (salir de la esquina), luego volver al fallback. Más
+     simple, pero puede re-atascarse en la siguiente pared y
+     no garantiza salir de la zona. Tiempo: media revista +
+     host tests. No es ping-pong ciego porque el BFS conoce
+     la colisión, pero es parche, no travesía.
+     C) **Reubicar el sprite al entrar a Vista Juego** según
+     posición GPS/mapa (puente de desacople): teletransporte
+     declarado a casilla transitable cercana. Rompe la
+     continuidad del juego y la regla anti-teletransporte del
+     avatar; no recomendada. Tiempo: 1 revista + riesgo de
+     estado ROM.
+     La cámara no es la causa: Vista Juego es la PPU de la ROM,
+     que sigue al sprite; si el sprite no cambia de casilla, la
+     vista no avanza aunque el GPS sí.
+  2. **Punto no visible a 3.7 km — diseño esperado mal comunicado,
+     sin defecto de dibujo encontrado.** El marcador de borde sí
+     existe y sí se dibuja en GPS Real: `refreshNextPoint` publica
+     el nodo cada tick del HUD (la etiqueta «Meta: 3.7 km» del
+     video prueba guía y nodo vivos), `GameRenderer.onDrawFrame`
+     lo pasa al mapa por frame e `IllustratedMapRenderer.
+     drawNextPoint` pega el disco al borde interior NDC 0.90 en la
+     dirección del punto cuando cae fuera de pantalla
+     (`clampToEdge` radial, spec 022: sin flecha). Lo que el diseño
+     no da: el disco de borde es estático (sin el pulso del disco
+     en pantalla), chico (ry 0.038 NDC) y a 0.90 puede quedar bajo
+     el HUD/controles según el lado; en video se pierde. No es
+     zoom: a 3.7 km ningún zoom 0.5x-4x mete el punto en pantalla.
+     Opciones para Miguel, sin decidirlas aquí: A) disco de borde
+     con pulso, más grande y con inset menor para salir de bajo
+     el HUD (recomendada: dentro de la 022 ya aprobada, sin
+     flecha); B) flecha de borde hacia el punto (la 022 la
+     descartó por rumbo que se congela; esta saldría de la
+     proyección del mapa, no de brújula); C) zoom automático
+     hasta incluir el punto (a 3.7 km el mapa se vuelve ilegible;
+     no recomendada).
+  - Verificado y cómo: lectura de código en la punta #45
+    (`BearingDriver`, `MainActivity.syncAvatarToRealGps`/
+    `refreshNextPoint`, `IllustratedMap.clampToEdge`/
+    `buildEdgeMarkerVerts`, `IllustratedMapRenderer.drawNextPoint`,
+    specs 021/022 y este MAPA completo); escenario «esquina»
+    reproducido con espejo en Python de la lógica NORMAL/R3
+    (viejo: PRESS alternando sin liberar; corregido: RELEASE a
+    los 3 s con despertar 3300; liberación caduca sigue adoptando
+    el rumbo actual). Sin JDK en la VM: la suite Java no se afirma
+    corrida aquí; corre en la PC de Miguel/opencode con el build.
+  - NO probado: nada en PC ni POCO de este tramo; el video no
+    muestra el indicador «Rumbo:» durante el atasco ni el lado del
+    borde donde debía caer el disco, así que la pausa R3 como
+    causa del tramo largo y el disco bajo HUD quedan como causas
+    probables, no hechos. Gate de calle sigue abierto: Vista
+    Juego no está cerrada.
 
 - **Fila de fusión única vigente (ninguna otra manda):** #14 → #15 →
   #16 → #17 → #20 → #25 → #26 → #27 → #28 → #29 → #30 → #31 → #32 →
-  #33 → #34 → #35. El #31 es solo documentación (disposición 020/#19
+  #33 → #34 → #35 → #36 → #37 → #39 → #40 → #43 → #44 → #45.
+  El #45 (sesión GPS 2026-12-23 06:00, Saul) es diagnóstico de
+  llegada bloqueada por precisión, apilado sobre el #44 sin
+  cambiar la semántica de llegada: si el jugador está dentro del
+  radio efectivo (30 m) pero la precisión del fix es desconocida
+  o mayor que el radio, la etiqueta dice «Meta: N m · espera GPS
+  ±A m» y el log deja «022 llegada bloqueada por precision» con
+  distancia y precisión, para que la hoja del gate distinga un
+  fix urbano impreciso de un bug. Precisión 0 o negativa (Location
+  sin hasAccuracy) ya no cuenta como fiable. Host: 11
+  comprobaciones nuevas en NextPointGuideHostTest (52 → 63),
+  verificadas con espejo en Python en la VM de Saul (sin JDK en
+  esa VM: la suite Java no se afirma corrida ahí); nada probado
+  en PC/POCO. En el gate, si aparece «espera GPS», anotar el ±
+  en la hoja: eso es veredicto de precisión, no fallo de la guía.
+  El #43 (revista 14:30 del 2026-12-21) es el restack de la
+  **spec 022** sobre el #40: la spec `b49e3bf` del #42 nació sobre
+  el #39 en paralelo al #40 (fila partida, corrección Saul
+  2026-12-21 14:00); el restack lleva el mismo `spec.md` (blob
+  idéntico `23187c2`) sobre la punta del #40 y el #42 se cerró sin
+  fusionar con nota que nombra a este sucesor. El #44 es la
+  **implementación de la spec 022** apilada sobre el restack:
+  punto siguiente resaltado en color (disco magenta con anillo y
+  pulso + anillo de geovalla), disco pegado al borde cuando el
+  punto queda fuera de pantalla (sin flecha), etiqueta «Meta: N m»
+  con distancia en línea recta y llegada por geovalla con radio
+  efectivo `max(radiusM, 30 m)`. La guía del resaltado
+  (`NextPointGuide`) es un índice propio persistido como campo
+  opcional `guia` en el JSON de `RouteProgress`, separado de
+  `posicion`/`resueltos[]` de la 004: la geovalla 022 avanza el
+  resaltado aunque el avatar esté atascado y nunca resuelve nodos;
+  la sincronía con `posicion` y las decisiones de diseño quedan en
+  el plan de implementación de `specs/022-punto-siguiente/spec.md`
+  para revisión de Saul. Hallazgo de esta revista, corregido en
+  commit propio: el offset Y del mapa ilustrado sumaba `+dyM`
+  heredado del raster Y-sur sobre la escena Y-norte, así que el
+  punto de cámara no proyectaba al centro; ahora la proyección es
+  pura (`IllustratedMap.projectToNdc`, invariante en host test) y
+  el desplazamiento del centro del mapa en pantalla queda
+  corregido — Saul lo revisa en su entrada de las 20:00. Host en
+  VM: suite Java completa verde con `NextPointGuideHostTest`
+  (52 comprobaciones) e `IllustratedMapHostTest` en 108; nada
+  probado en PC/POCO. Miguel decidió el 2026-12-21 (D1A) no hacer
+  pruebas hasta tener el punto resaltado: el texto del build #39
+  de la revista 08:30 y la caminata en la comida del 21 quedan
+  muertos por nombre como gate completo; el gate corre sobre el
+  build de este tramo, primero en Modo Sofá sobre el mapa y
+  después en calle con luz. El #40 (revista
+  08:30 del 2026-12-21, corrección Saul 08:00) es solo
+  documentación: asienta la fila hasta el #39, la punta de
+  código vigente y el build que manda para el gate de calle;
+  no toca la app, el build a compilar sigue siendo el del
+  #39 (`30cc59a`). El #39 (sesión GPS
+  2026-12-21 06:00, Saul) corrige la inversión norte-sur del
+  joystick en Modo Sofá: el cableado sumaba +y a la latitud con
+  y positivo hacia abajo, así que empujar arriba caminaba el
+  mapa al sur mientras la cruceta de la ROM iba al norte. La
+  matemática pura vive ahora en `ControlsPolicy.sofaStep`
+  (host `ControlsPolicyHostTest` 17 → 24, verde en VM); sin
+  probar en PC/POCO. El #37 es solo documentación
+  (revista 20:30 del 2026-12-20): asienta la verificación de
+  interior del build sobre el #36 y el estado del gate de calle.
+  El #36 porta los tests D-TIM-1/D-TIM-3
+  del #12 a `test_lr35902.cpp` (decisión de Miguel 2026-12-19) y
+  cierra el #12 sin fusionarlo; solo toca tests host + MAPA/README,
+  el código de la app es el del #35. El #31 es solo documentación (disposición 020/#19
   y el README alineado) apilado sobre el #30. El #32 es la **spec
   021** (`specs/021-conductor-rumbo-gps/spec.md`), solo spec sin
   código, apilado sobre el #31. El #33 es el tramo de documentación
@@ -35,11 +289,34 @@ siempre (decisión 2026-11-10).
   por rumbo puro con histéresis, anti-atasco y sin rumbo inventado,
   indicador R5 y host tests verdes; apilado sobre el #34
   (`ed81dc0`), sin abrir segunda fila. La punta de código pasa a
-  ser el #35, **sin probar en PC/POCO** (host verde; build y gate
-  de calle pendientes). El #30 ya está instalada en el POCO según
+  ser el #35 (el #36 no toca la app): **build verificado en la PC
+  y el POCO de Miguel la noche del 2026-12-19** sobre la punta
+  #36 `014eab2` (Proyecto 2 de opencode, reporte pegado por
+  Miguel: C++ 282/282 con D-TIM 83/83, Java 958/958, BUILD
+  SUCCESSFUL e instalado; interior: arranque sin crash y caché
+  OSM reutilizada pasan, indicador de rumbo y transición de
+  controles bloqueados sin fix GPS real de interior, sin fix
+  simulado inyectado). El gate de calle sigue pendiente: la
+  caminata del domingo 2026-12-20 16:00–17:00 no dejó veredicto
+  en los chats ni en GitHub al chequeo 20:30 y su ventana con
+  luz venció; se reprograma con luz, sin cerrar el gate con
+  sustitutos. Evidencia nueva que el #37 no recogió: video de
+  Miguel del 2026-12-20 (build #36 instalado) con el avatar
+  atorado contra árboles/NPC, PASOS 124 fijo, Rumbo «—» y, al
+  pasar a Modo Sofá, joystick visible sin avance visible del
+  avatar. Con PASOS fijo y sin rumbo el conductor 021 no
+  presiona cardinal por diseño (R4 + puerta de velocidad
+  >0,5 m/s en `syncAvatarToRealGps`): eso no cierra ni falla el
+  gate de calle sin saber si caminaba en calle o estaba
+  quieto/interior, ni si en Sofá empujó contra la colisión o
+  probó otra dirección. La inversión N-S de Sofá del #39 sí es
+  bug de código verificado en host y puede explicar parte de
+  lo visto en Sofá; el resto espera su respuesta y la caminata
+  con luz. El #30 ya está instalada en el POCO según
   el reporte de Miguel recogido por Saul el 2026-12-18 14:00 (su
-  gate de calle sigue pendiente y se corre sobre el build del #35,
-  que incluye su código). El #18 (mapa del encargo de calle) y el
+  gate de calle sigue pendiente y se corre sobre el build del
+  #39, que incluye su código y la corrección de Sofá). El
+  #18 (mapa del encargo de calle) y el
   #10 (spec 019) ya se fusionaron por Miguel el 2026-12-15; `main`
   quedó en `393743c`. Los cuerpos de los PR intermedios citan la fila
   histórica de su momento: la vigente es esta.
@@ -71,9 +348,12 @@ siempre (decisión 2026-11-10).
   rumbo no interactivo (R5) que muestra la cardinal retenida en
   mapa GPS Real; en evento el conductor cede la cruceta al
   joystick del slice 5. Criterios host 1–4 de la spec verdes
-  (suite Java 1056 comprobaciones, 0 fallos); criterios POCO 5–7
-  pendientes del gate de calle de Miguel sobre esta punta. Nada de
-  la 021 está probado en PC/POCO todavía. Sigue pendiente que
+  (suite Java 1056 comprobaciones, 0 fallos; auditoría de Saul
+  2026-12-19 06:00 en el mismo tramo, punta `d7cbe22`,
+  `BearingDriver` 51 → 56). El build de la 021 ya compiló e
+  instaló en el POCO la noche del 2026-12-19 (ver arriba):
+  criterios POCO 5–7 pendientes del gate de calle de Miguel,
+  que exige fix GPS real caminando; el interior no los prueba. Sigue pendiente que
   Miguel confirme qué build probó en calle el 17 dic (la spec no
   afirma si el joystick visible fue build distinto o sin-fix; no
   inventarlo).
@@ -85,7 +365,9 @@ siempre (decisión 2026-11-10).
   `presentIndex_`, `imePending_` y timing; tests `test_timing`,
   `test_lr35902` y `AudioStatsHostTest` presentes). Los PR #8, #9,
   #11 y #12 quedan **superseded como vehículos de fusión: no
-  fusionarlos**; su cierre con nota queda para Miguel/Saul. El #19
+  fusionarlos**. Los #8, #9 y #11 se cerraron sin fusionar el
+  2026-12-18 con nota; el #12 se cierra sin fusionar tras portar
+  sus tests D-TIM-1/D-TIM-3 en el tramo #36 (2026-12-19). El #19
   queda superseded por la integración del #29 (no fusionarlo aparte).
   Ningún PR fuera de la fila única se fusiona.
 - **Re-resolución contra `main` (revista 08:30 del 2026-12-16, corrección
@@ -156,41 +438,73 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: implementación de la spec 021 cerrada en el tramo #35, revista 20:30 del 2026-12-18.)
+(Sin candado: diagnóstico Vista Juego del video 2026-12-23 cerrado en punto seguro el 2026-12-23; fila #14→#45→este tramo, punta de código este tramo sobre el #45.)
 
 ## Siguiente paso
 
-1. Saul auditó el tramo #35 en la sesión GPS del sábado 2026-12-19
-   06:00 (host reproducido: suite Java verde, `BearingDriver` 51 →
-   56 comprobaciones con las correcciones de esta auditoría, en el
-   mismo tramo): giro real durante la sonda lateral abandona la
-   perpendicular en el sync, una liberación R3 caduca a los 2 s
-   (no presiona una sonda vieja tras un evento) y en evento parado
-   el sync ya no suelta la cruceta del joystick cada segundo.
-   Guardia de sábado: silencio hasta las 15:00 salvo urgencia
-   real (bloque VTuber desde las 20:00 protegido).
-2. Build en PC sobre la punta #35 y gate de calle en el POCO con
-   hoja de veredicto: criterios POCO 5–7 de la spec 021 (sin atasco
-   > 3 s junto a árboles/NPC, giro 90°/180° retoma sin tocar
-   pantalla, sin joystick en mapa GPS Real y controles en combate
-   que se ocultan solos, fps/underruns/canales) y el gate del #30
-   (CAMBIAR MODO y avance de pasos/avatar a pie; el #35 incluye su
-   código). `MainActivity` no se compiló contra android.jar en la
-   VM: la compilación Android se verifica en este build.
-3. Decisión de Miguel sobre el #12: portar los tests D-TIM-1/D-TIM-3
-   a la fila en un tramo chico y cerrar el #12 (recomendado: el
-   README de host-test ya los documenta), disposición de Saul, o
-   cerrar el #12 aceptando que esos tests quedan fuera.
+1. Hecho el 2026-12-19: Saul auditó el tramo #35 en su sesión
+   GPS 06:00 (host reproducido: suite Java verde, `BearingDriver`
+   51 → 56, correcciones en el mismo tramo, punta `d7cbe22`) y
+   la noche del 19 el Proyecto 2 de opencode compiló e instaló
+   la punta #36 `014eab2` en el POCO (C++ 282/282,
+   `test_collision.exe` no ejecutado por el Control de
+   aplicaciones de Windows y sin conteo, Java 958/958, BUILD
+   SUCCESSFUL; interior en verde salvo los puntos que exigen
+   fix real). La compilación Android quedó verificada en ese
+   build.
+2. Build en PC sobre la punta de código de este tramo
+   (#44, implementación 022 sobre el #39) e instalar en el
+   POCO: el build instalado `014eab2` (#36) ya no es la punta de
+   código, porque el #39 corrige la inversión norte-sur de Sofá y
+   este tramo agrega el punto siguiente resaltado; el gate debe
+   juzgar ambas cosas. El tramo no toca Gradle ni dependencias;
+   único recurso nuevo: el id `tv_next_point` en
+   `activity_main.xml`; `assembleDebug` no se afirma en VM (sin
+   SDK de Android en la VM; compilación host Java completa verde
+   y sintaxis de los archivos Android sin errores fuera de los
+   símbolos de SDK ausentes). Gate en dos tiempos, por prioridad
+   de Saul 14:00 y decisión D1A de Miguel: **primero Modo Sofá
+   sobre el mapa** (sin luz ni calle): marcador magenta visible
+   sobre el punto siguiente, la distancia «Meta: N m» baja al
+   empujar el joystick hacia el punto, el resaltado salta al
+   siguiente al entrar en la geovalla, cerrar y reabrir conserva
+   el avance, y en Sofá empujar arriba/abajo/izquierda/derecha
+   comprobando que el mapa camina al norte/sur/oeste/este (el
+   arreglo del #39 juzgado en el mismo build). **Después, gate de
+   calle con luz** y hoja de veredicto: criterios POCO 5–7 de la
+   spec 021 (sin atasco > 3 s junto a árboles/NPC, giro 90°/180°
+   retoma sin tocar pantalla, sin joystick en mapa GPS Real e
+   indicador visible con fix, controles en combate que se ocultan
+   solos, fps/underruns/canales), el gate del #30 (CAMBIAR MODO y
+   avance de pasos/avatar a pie) y la 022 en calle (el marcador
+   señala el punto, la distancia baja al caminar hacia él y el
+   resaltado avanza al llegar; si el punto queda fuera de
+   pantalla, el disco se pega al borde en su dirección). La
+   caminata del domingo 2026-12-20 16:00–17:00 no dejó veredicto
+   al chequeo 20:30; su evidencia es el video de ese día (ver
+   Estado). Miguel responde si el video fue caminando en calle o
+   quieto/interior y si en Sofá empujó contra la colisión o
+   probó otra dirección: sin ese dato, el atasco en GPS Real
+   del video no cierra ni falla el gate (con PASOS fijo y
+   sin rumbo no hay cardinal por diseño).
+3. Hecho el 2026-12-19: Miguel decidió portar los tests
+   D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
+   `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
+   cierra sin fusionar con nota. El código de la app no cambia: el
+   build/gate del punto 2 puede correr sobre el #35 o el #36 (app
+   idéntica); el texto de opencode de punta d7cbe22 sigue válido en
+   sustancia.
 4. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
    más los criterios del encargo (CAMBIAR MODO responde al instante,
    controles en combate GPS Real elegible sin forzar Sofá y el joystick
    se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
    red caída, reanudación sin intro, sin parpadeo al entrar en
    batalla).
-5. Miguel fusiona en orden #14 → #35 con la guía apilada (fusionar uno,
+5. Miguel fusiona en orden #14 → #45 con la guía apilada (fusionar uno,
    borrar la rama fusionada, reverificar en vivo que el siguiente quedó
    contra `main` y limpio, recién entonces el que sigue). No fusionar
-   el #12 (solo aterrizaje de tests) ni los #8/#9/#11/#19 ya cerrados.
+   el #12 (solo aterrizaje de tests), los #8/#9/#11/#19 ya cerrados ni
+   el #42 (spec 022 en paralelo, superseded por el restack #43).
 6. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
    de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
    008/007 y el RTC MBC3, en el orden que decida Miguel.
@@ -203,16 +517,18 @@ siempre (decisión 2026-11-10).
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
 - Revisar la implementación 021 del #35 y, tras los gates, fusionar la
-  fila única #14 → #35 en orden; validar el aterrizaje de
+  fila única #14 → #37 en orden; validar el aterrizaje de
   `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
-- Decidir la disposición del #12 (tests D-TIM-1/D-TIM-3 solo en su
-  rama): portarlos a la fila y cerrar, disposición de Saul, o cerrar
-  aceptando que quedan fuera. Los #8, #9, #11 y #19 ya se cerraron
-  sin fusionar el 2026-12-18 con nota; no se fusionan en ningún caso.
-- Build sobre la punta #35 y gate de calle con hoja de veredicto:
-  criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR MODO y avance
-  pasos/avatar a pie); re-caminata de gates (criterios 11, 4, 7, 9, 10
-  y los del encargo).
+- Disposición del #12 resuelta el 2026-12-19: tests D-TIM-1/D-TIM-3
+  portados en el tramo #36 y #12 cerrado sin fusionar con nota. Los
+  #8, #9, #11 y #19 ya se cerraron sin fusionar el 2026-12-18 con
+  nota; no se fusionan en ningún caso.
+- Gate de calle con hoja de veredicto sobre el build ya instalado
+  `014eab2` (el build ya verificó la noche del 19; la caminata del
+  domingo 20 no dejó veredicto al chequeo 20:30 y se reprograma
+  con luz): criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR
+  MODO y avance pasos/avatar a pie); re-caminata de gates
+  (criterios 11, 4, 7, 9, 10 y los del encargo).
 - Volcado POCO de la spec 005 (desbloquea criterios 6 y 8 del slice 1).
 - Gate de calle criterio 9 y gate POCO criterio 10.
 - Gates POCO del slice 4: criterio 11 (manual blindado en batalla y
@@ -604,6 +920,211 @@ Formato de cada reporte:
   #30 siguen pendientes; lo probado del #30 es solo lo reportado
   por Miguel el 2026-12-18 08:40 y recogido por Saul.
 
+### 2026-12-19 — segundo agente (Takamura, tramo D-TIM desde el #12)
+- Qué hice: con la decisión de Miguel de hoy (portar y cerrar),
+  abrí el tramo #36 apilado sobre el #35 (`d7cbe22`): candado,
+  port de las secciones D-TIM-1 (EI con retardo: EI;NOP, EI;DI,
+  EI;EI, RETI) y D-TIM-3 (TIMA por flanco de bajada de DIV: fase,
+  glitch TAC, glitch DIV, overflow, varios flancos) desde la rama
+  `020-slice-4-timing` del #12 a `tools/host-test/test_lr35902.cpp`,
+  conservando el bloque callRoutine de la spec 009, y este cierre
+  en MAPA+README. El #12 se cierra sin fusionar con nota que enlaza
+  este tramo; su rama queda intacta. Ningún archivo de la app se
+  tocó.
+- Verificado (y cómo): suite host C++ completa verde en VM
+  (`tools/host-test/run.sh`, g++): `test_lr35902` pasa de 55 a 83
+  checks (+28 de D-TIM-1/D-TIM-3), 0 fallos, y el resto de la suite
+  (mmu, sav, cgb_ppu, wildtable, apu, timing, collision, save_state)
+  en verde. El código de timing que los tests ejercitan
+  (`imePending_`, flanco de DIV) ya vivía en la fila desde el #30:
+  el port no cambió código, solo aterrizó los tests que el README
+  de host-test ya documentaba.
+- Pendiente: revisión de Saul del #36; build/gate del #35 (la app
+  es idéntica en el #36) y fusión en orden #14→#36 por Miguel tras
+  los gates; confirmar qué build probó en calle el 17 dic.
+- No probado: nada en la PC ni en el POCO de Miguel en este tramo
+  (solo tests host en VM). El gate de calle de la 021 y del #30
+  sigue pendiente como estaba.
+
+### 2026-12-20 — segundo agente (Takamura, revista 20:30: tramo docs #37)
+- Qué hice: Saul no dejó entrada de las 20:00 (cuarto silencio
+  seguido: ni 20:00 del 19 ni 08:00/14:00 de hoy; su última
+  sigue siendo la del 2026-12-18 20:00, `a269ec1`), así que
+  trabajé la pieza desbloqueada en cola: tramo docs #37
+  apilado sobre el #36 (`014eab2`), solo MAPA+README, candado
+  puesto y retirado. Asienta el estado real que el MAPA del
+  #36 aún decía «sin probar»: el build sobre `014eab2`
+  verificó la noche del 19 en la PC/POCO de Miguel (Proyecto
+  2 de opencode) y el gate de calle sigue pendiente sin
+  veredicto de la caminata de hoy al chequeo 20:30. Cuerpos
+  del #35 y del #36 actualizados con addendum (auditoría
+  Saul `d7cbe22`/`BearingDriver` 56 y build verificado).
+  Ningún archivo de la app se tocó: el build instalado de
+  Miguel sigue siendo el mismo.
+- Verificado (y cómo): en vivo en GitHub ~20:30 CST, puntas
+  intactas y limpias (FotoVenta `aa04c40`/`f79ac9e`, GPS
+  `014eab2`, Ingenioso `1919ad8`, numi-vtuber `5f7cc6b`),
+  0 revisiones/comentarios nuevos y sin candados vigentes;
+  chats de proyecto y principal sin veredictos nuevos de
+  filtro, rebuild ni caminata. El interior del 19 consta por
+  el reporte de opencode pegado por Miguel (C++ 282/282,
+  Java 958/958, instalado 19:23 aprox., arranque y caché
+  pasan; indicador/controles bloqueados sin fix real).
+- Pendiente: revisión de Saul del #36/#37 en su siguiente
+  entrada (08:00); gate de calle reprogramado con luz y su
+  veredicto; fusión #14→#37 tras los gates; confirmar qué
+  build probó en calle el 17 dic; descripción del repo.
+- No probado: nada nuevo en la PC ni en el POCO de Miguel en
+  esta revista (solo documentación). El gate de calle no se
+  cierra con el interior ni con fix simulado: decide la
+  caminata con fix real.
+
+### 2026-12-21 — segundo agente (Takamura, revista 08:30: tramo docs #40)
+- Qué hice: atendí la corrección Saul de hoy 08:00
+  (`2892b1a` en MAPA-GENERAL). Saul abrió el #39 en su sesión
+  GPS 06:00 (joystick de Sofá arriba = norte, `30cc59a` sobre
+  el #37) y pidió la fila hasta el #39 asentada sin recitar
+  conteos viejos. Tramo docs #40 apilado sobre el #39, solo
+  MAPA+README, candado puesto y retirado: fila única
+  #14→#40 con punta de código #39, el build que manda para
+  el gate pasa a ser el #39 (el instalado `014eab2` ya no es
+  la punta de código) y el siguiente paso queda build PC
+  sobre `30cc59a` + gate de calle con luz, con las preguntas
+  del video del 20 dic para Miguel. Cuerpo del #39
+  actualizado con la fila #39 y los conteos vigentes
+  (`BearingDriver` 56 de la auditoría `d7cbe22`,
+  `ControlsPolicyHostTest` 24); cuerpo del #37 con addendum
+  de fila extendida. Ningún archivo de la app se tocó.
+- Verificado (y cómo): en vivo en GitHub esta mañana, #39
+  abierto y limpio contra el #37 (`3bf5299`), punta
+  `30cc59a`, 0 revisiones y 0 comentarios, sin candados
+  vigentes y sin trabajo vivo en el chat GPS. Diff del #39:
+  5 archivos (MAPA, README, `ControlsPolicy`,
+  `MainActivity`, host test), sin cambios de Gradle ni
+  recursos; la cadena ya compiló en el #36, así que el
+  riesgo de primer build del #39 es el cableado de
+  `MainActivity`, no la configuración. La lógica de
+  `sofaStep` se espejó fuera de Java (sin `javac` en la VM)
+  y los 7 casos nuevos del host test pasan en el espejo
+  (4 cardinales, diagonal NE, magnitud en metros, sin
+  magnitud no se mueve); Saul corrió el host Java en verde
+  en su sesión (17 → 24). FotoVenta (#9 `f79ac9e`/`aa04c40`),
+  Ingenioso (#16 `1919ad8`) y numi-vtuber (#1 `5f7cc6b`)
+  intactos y sin comentarios nuevos al chequeo.
+- Pendiente: Miguel responde el contexto del video del 20
+  dic (calle o quieto/interior; en Sofá, colisión u otra
+  dirección); build en PC sobre `30cc59a` + instalar +
+  gate de calle con luz (ventana de comida de hoy lunes 21
+  si la elige); revisión de Saul del #39/#40 en su entrada
+  14:00; fusión #14→#40 tras los gates; confirmar qué build
+  probó en calle el 17 dic; descripción del repo.
+- No probado: nada en la PC ni en el POCO de Miguel en esta
+  revista (solo documentación y espejo host). El #39 no está
+  compilado Android ni probado en dispositivo: el arreglo
+  de Sofá se juzga en el gate, no en el espejo.
+
+### 2026-12-21 — segundo agente (Takamura, revista 14:30: spec 022 sobre el #40)
+
+- Qué se hizo: se atendió la corrección de Saul de las 14:00
+  (fila partida: la spec 022 del #42 colgaba del #39 en paralelo
+  al #40). Restack #43: la misma spec `b49e3bf` (blob
+  `23187c2`, idéntico) sobre la punta del #40 `25d7362`; el #42
+  se cerró sin fusionar con nota que nombra al sucesor. Sobre el
+  restack, implementación #44 de la spec 022 (diseño de
+  Miguel del mediodía: punto siguiente resaltado, jugador elige
+  calle, llegada por geovalla, sin camino fijo ni flecha):
+  guía pura `NextPointGuide` con índice propio persistido
+  (campo opcional `guia` en el JSON de `RouteProgress`; sin
+  campo arranca en `posicion`, fuera de rango se rechaza con
+  motivo), separada de `posicion`/`resueltos[]` de la 004 — la
+  geovalla 022 avanza el resaltado aunque el avatar esté
+  atascado y nunca resuelve nodos; sincronía: si `posicion`
+  supera a la guía, la guía sube; si hay re-enganche, la guía
+  baja con `posicion`. Radio efectivo `max(radiusM, 30 m)`
+  (los nodos generados traen 15 m; la spec sugiere 25–40 m).
+  Distancia solo con fix de ≤10 s, si no «Meta: —»; la llegada
+  exige precisión conocida y ≤ radio efectivo. En Sofá, la
+  posición es la simulada del mapa. Marcador: disco magenta
+  con anillo blanco y pulso por frame + anillo tenue de
+  geovalla, en metros de escena; fuera de pantalla, disco
+  pegado al borde (clamp radial a NDC 0.90), sin flecha.
+  Etiqueta «Meta: N m» junto al indicador de rumbo, visible con
+  ruta activa en GPS Real y Sofá. Las cinco decisiones de
+  diseño quedan escritas en el plan de implementación de
+  `specs/022-punto-siguiente/spec.md` para revisión de Saul.
+- Hallazgo corregido en commit propio: el offset Y del mapa
+  ilustrado sumaba `+dyM` heredado del raster Y-sur sobre la
+  escena Y-norte; el punto de cámara no proyectaba al centro
+  (0,0). La proyección ahora es pura
+  (`IllustratedMap.projectToNdc`) con invariante en host test
+  (la cámara proyecta a (0,0) y un punto 100 m al norte
+  proyecta arriba). Esto también mueve el centro del mapa en
+  pantalla respecto a lo que se veía en el build #36: Saul lo
+  revisa en su entrada de las 20:00.
+- Correcciones de Saul atendidas: la de las 14:00 completa
+  (restack sobre el #40, fila única asentada en MAPA/README en
+  este mismo tramo, gate después y primero en Sofá). FotoVenta,
+  Ingenioso, numi y biblioteca sin cambio según Saul; no se
+  tocaron. Decisión de Miguel D1A (14:53): implementar la 022
+  sobre el #40 sin probar el #39 solo; el texto del build #39
+  de la revista 08:30 queda supersedido como gate completo.
+- Qué se verificó y cómo: suite host Java completa verde en VM
+  (equivalente a `run-java.sh` sobre espejo del árbol de la
+  spec, con los archivos editados sobrepuestos): host tests
+  Java OK, `NextPointGuideHostTest` 52 comprobaciones nuevas
+  (distancia, geovalla, no-fiable, cadena, sincronía, frescura,
+  etiquetas, persistencia) e `IllustratedMapHostTest` 108
+  (proyección, marcador, clamp al borde). XML del layout
+  validado. Archivos Android (`MainActivity`, `GameEngine`,
+  renderer) sin errores de sintaxis contra los stubs del
+  harness; los únicos errores son símbolos del SDK de Android
+  ausentes en la VM. Preflight de primer build: sin cambios
+  Gradle ni dependencias; único recurso nuevo `R.id.tv_next_point`;
+  hilos: guía `synchronized`, TextView solo en hilo UI,
+  renderer con volatiles aplicados por frame. Fusionabilidad
+  del restack y de este tramo verificada en vivo al abrirlos.
+- Qué quedó pendiente: revisión de Saul en su entrada de las
+  20:00 (decisiones de diseño de la 022 y el hallazgo del signo
+  Y); build en PC e instalación en el POCO por Miguel/opencode
+  sobre la punta de este tramo; gate primero en Sofá y después
+  en calle con luz (ver Siguiente paso 2); respuestas del video
+  del 20 (¿calle o quieto/interior?; en Sofá ¿contra colisión u
+  otra dirección?) y qué build probó el 17; fusión #14 →
+  #44 por Miguel tras los gates. El cierre del #42 sin
+  fusionar quedó con nota; su rama se borra tras la fusión del
+  restack, por Miguel.
+- Qué NO se probó: nada en la PC ni el POCO de Miguel. La
+  compilación Android (`assembleDebug`) no corrió en VM (sin
+  SDK); el build del #36 ya compiló en su PC y este tramo no
+  toca Gradle, pero el primer build de esta cadena sigue
+  siendo el de su PC. El aspecto visual del marcador, la
+  distancia en vivo y la geovalla en calle quedan sin verificar
+  hasta su gate.
+
+### 2026-12-23 — segundo agente (Takamura, diagnóstico Vista Juego)
+- Hecho: diagnóstico de los dos puntos del video 15:07 sobre el
+  #45 (ver Estado actual): corrección pequeña de código en
+  `BearingDriver.adopt()` + host test «esquina»; opciones de
+  producto (pausa R3 y disco de borde) especificadas sin
+  decidirlas. Rama apilada sobre el #45, candado puesto al
+  arrancar y retirado en este cierre.
+- Verificado (y cómo): código leído en la punta #45 y espejo
+  Python del escenario (viejo no libera, corregido libera a los
+  3 s; stale intacto). Sin JDK en VM: suite Java no corrida aquí.
+- Pendiente: decisión de Miguel en las dos opciones (tarjeta por
+  Saul al chat de equipo); build en su PC e instalación en POCO
+  de esta punta; prueba que cierra cada punto: (1) criterio reforzado de
+  Miguel: salir de la zona atrapada y avanzar a otra área
+  siguiendo la ruta oculta en sentido correcto sin regresar por
+  sus pasos — video continuo desde el mismo punto de las
+  pruebas, captura de casilla/mapa ROM al inicio y al salir a
+  otra área y log de ruta (destino oculto, recálculos, atascos);
+  desatascarse en el sitio no cierra; (2) con Meta >1 km, captura
+  del mapa completo — debe localizarse el disco magenta de borde
+  en el lado hacia el punto; si queda bajo HUD, anotar el lado.
+- No probado: PC/POCO de este tramo; causa exacta del tramo largo
+  del video (oscilación vs pausa R3) sin el indicador en cuadro.
+
 ## Notas de revisión
 
 Miguel y el agente principal dejan aquí, con fecha, la revisión de cada
@@ -632,3 +1153,4 @@ Formato de cada nota:
   8. **Save state desde el menú del emulador con reanudación automática** al abrir el juego, sin pasar por la intro cada vez.
 - Lo que SÍ funciona (no romper): dos combates reales completos en GPS Real, encuentro a pantalla completa caminando, guardado real, Modo Sofá con joystick, mapa pergamino con POI.
 - Siguiente encargo (orden): 1) controles automáticos en combate/eventos; 2) CAMBIAR MODO forzable + Modo Seguro que no congele (diagnóstico primero, en el reporte); 3) pasos/clima; 4) caché de mapa; 5) menú unificado + save state con reanudación; 6) transición de encuentro. Rama + PR por cambio lógico, sin afirmar probado lo no probado en PC/POCO. Criterios 6/8/9/10 y volcado 005 siguen pendientes de Miguel.
+
