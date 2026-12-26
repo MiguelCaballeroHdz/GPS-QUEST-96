@@ -19,7 +19,35 @@ siempre (decisión 2026-11-10).
   `main` y la fila única llega al #34 (ver estado 2026-12-18). No
   tocar `main` directo.
 
-## Estado actual (2026-12-23)
+## Estado actual (2026-12-26)
+
+- **Fila fusionada, sin fila vigente (2026-12-26, revista 08:30;
+  corrección de Saul 2026-12-24 14:00):** Miguel fusionó la fila
+  #14 → #47 la noche del 2026-12-23; `main` quedó en `af11432` y
+  al chequeo en vivo de esta revista hay 0 PR abiertos. El README
+  y este MAPA ya no recitan la fila como vigente: lo de abajo
+  (2026-12-23) queda como historia de cómo se llegó.
+- **Probado / no probado del #47:** instalado en el POCO de Miguel
+  el 2026-12-23 20:19 sin borrar datos, arranque sin crash
+  (opencode vía Saul: Java 1107/1107, C++ parcial por Smart App
+  Control). No consta resultado del gate de calle de la ruta
+  oculta (salir de la zona atrapada a otra área sin regresar por
+  sus pasos, video continuo) ni del disco de borde con Meta
+  >1 km. Un arranque no cierra ese gate.
+- **Rumbo siguiente asentado (tras el gate):** frontend como capa
+  superior sin tocar el núcleo — menú simple
+  Jugar/Continuar/savestates/sellos/ajustes, onboarding de 3
+  pasos, HUD limpio, sellos de racha 1/2/7/30/90 con reinicio si
+  falta un día, estadísticas y savestates. Saul diseña la
+  experiencia, Steve lleva arte/sellos con encargo cerrado y
+  Takamura implementa. No se abre ese frente en esta revista: el
+  gate de calle manda primero y el diseño es de Saul.
+- **Cabos de orden que quedan:** descripción del repo en GitHub
+  sigue vieja (emulador/pixel art; propuesta en Pendientes, la
+  pega Miguel o Saul porque la vía MCP no edita descripción) y
+  respuestas del video del 2026-12-20 (E1) sin registrar.
+
+## Estado anterior (2026-12-23, historia de la fila ya fusionada)
 
 - **Ruta oculta opcion 1 implementada (2026-12-23, eleccion de
   Miguel relay Saul; PR #47 apilado sobre el #46, fila
@@ -438,76 +466,29 @@ siempre (decisión 2026-11-10).
 
 ## Candado vigente
 
-(Sin candado: diagnóstico Vista Juego del video 2026-12-23 cerrado en punto seguro el 2026-12-23; fila #14→#45→este tramo, punta de código este tramo sobre el #45.)
+(Sin candado: tramo docs estado post-fusión cerrado en punto seguro el 2026-12-26, revista 08:30; `main` `af11432`, 0 PR abiertos al chequeo.)
 
 ## Siguiente paso
 
-1. Hecho el 2026-12-19: Saul auditó el tramo #35 en su sesión
-   GPS 06:00 (host reproducido: suite Java verde, `BearingDriver`
-   51 → 56, correcciones en el mismo tramo, punta `d7cbe22`) y
-   la noche del 19 el Proyecto 2 de opencode compiló e instaló
-   la punta #36 `014eab2` en el POCO (C++ 282/282,
-   `test_collision.exe` no ejecutado por el Control de
-   aplicaciones de Windows y sin conteo, Java 958/958, BUILD
-   SUCCESSFUL; interior en verde salvo los puntos que exigen
-   fix real). La compilación Android quedó verificada en ese
-   build.
-2. Build en PC sobre la punta de código de este tramo
-   (#44, implementación 022 sobre el #39) e instalar en el
-   POCO: el build instalado `014eab2` (#36) ya no es la punta de
-   código, porque el #39 corrige la inversión norte-sur de Sofá y
-   este tramo agrega el punto siguiente resaltado; el gate debe
-   juzgar ambas cosas. El tramo no toca Gradle ni dependencias;
-   único recurso nuevo: el id `tv_next_point` en
-   `activity_main.xml`; `assembleDebug` no se afirma en VM (sin
-   SDK de Android en la VM; compilación host Java completa verde
-   y sintaxis de los archivos Android sin errores fuera de los
-   símbolos de SDK ausentes). Gate en dos tiempos, por prioridad
-   de Saul 14:00 y decisión D1A de Miguel: **primero Modo Sofá
-   sobre el mapa** (sin luz ni calle): marcador magenta visible
-   sobre el punto siguiente, la distancia «Meta: N m» baja al
-   empujar el joystick hacia el punto, el resaltado salta al
-   siguiente al entrar en la geovalla, cerrar y reabrir conserva
-   el avance, y en Sofá empujar arriba/abajo/izquierda/derecha
-   comprobando que el mapa camina al norte/sur/oeste/este (el
-   arreglo del #39 juzgado en el mismo build). **Después, gate de
-   calle con luz** y hoja de veredicto: criterios POCO 5–7 de la
-   spec 021 (sin atasco > 3 s junto a árboles/NPC, giro 90°/180°
-   retoma sin tocar pantalla, sin joystick en mapa GPS Real e
-   indicador visible con fix, controles en combate que se ocultan
-   solos, fps/underruns/canales), el gate del #30 (CAMBIAR MODO y
-   avance de pasos/avatar a pie) y la 022 en calle (el marcador
-   señala el punto, la distancia baja al caminar hacia él y el
-   resaltado avanza al llegar; si el punto queda fuera de
-   pantalla, el disco se pega al borde en su dirección). La
-   caminata del domingo 2026-12-20 16:00–17:00 no dejó veredicto
-   al chequeo 20:30; su evidencia es el video de ese día (ver
-   Estado). Miguel responde si el video fue caminando en calle o
-   quieto/interior y si en Sofá empujó contra la colisión o
-   probó otra dirección: sin ese dato, el atasco en GPS Real
-   del video no cierra ni falla el gate (con PASOS fijo y
-   sin rumbo no hay cardinal por diseño).
-3. Hecho el 2026-12-19: Miguel decidió portar los tests
-   D-TIM-1/D-TIM-3 a la fila; el tramo #36 los porta a
-   `test_lr35902.cpp` (55 → 83 checks, suite C++ verde) y el #12 se
-   cierra sin fusionar con nota. El código de la app no cambia: el
-   build/gate del punto 2 puede correr sobre el #35 o el #36 (app
-   idéntica); el texto de opencode de punta d7cbe22 sigue válido en
-   sustancia.
-4. Re-caminata de gates de la spec 019: criterios 11, 4, 7, 9 y 10,
-   más los criterios del encargo (CAMBIAR MODO responde al instante,
-   controles en combate GPS Real elegible sin forzar Sofá y el joystick
-   se oculta solo al terminar, Pasos/Clima vivos, mapa sin beige con
-   red caída, reanudación sin intro, sin parpadeo al entrar en
-   batalla).
-5. Miguel fusiona en orden #14 → #45 con la guía apilada (fusionar uno,
-   borrar la rama fusionada, reverificar en vivo que el siguiente quedó
-   contra `main` y limpio, recién entonces el que sigue). No fusionar
-   el #12 (solo aterrizaje de tests), los #8/#9/#11/#19 ya cerrados ni
-   el #42 (spec 022 en paralelo, superseded por el restack #43).
-6. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen pendientes
-   de Miguel; con la 019 cerrada, lo siguiente del plan es la 005, la
-   008/007 y el RTC MBC3, en el orden que decida Miguel.
+1. **Gate de calle de la ruta oculta (Miguel, con luz):** sobre el
+   build del #47 ya instalado en su POCO (o recompilado desde
+   `main` `af11432` si prefiere punta de `main`), video continuo
+   desde el mismo punto de las pruebas, GPS Real sin tocar
+   pantalla: salir de la zona atrapada a otra área sin regresar
+   por sus pasos; captura de casilla/mapa al inicio y al salir y
+   log de ruta. Con Meta >1 km, captura del disco de borde con
+   pulso en el lado hacia el punto. Desatascarse en el sitio no
+   cierra el gate.
+2. **Tras el gate:** frontend como capa superior (ver Estado
+   2026-12-26) con diseño de Saul y arte/sellos de Steve con
+   encargo cerrado; Takamura implementa en rama + PR.
+3. **Orden menor:** pegar la descripción nueva del repo
+   (Pendientes) y registrar las respuestas del video del
+   2026-12-20 (E1) cuando Miguel las dé.
+4. Criterios 6 y 8 y el volcado POCO de la spec 005 siguen
+   pendientes de Miguel; con la 019 cerrada, lo siguiente del
+   plan es la 005, la 008/007 y el RTC MBC3, en el orden que
+   decida Miguel.
 
 ## Pendientes de Miguel
 
@@ -516,15 +497,15 @@ siempre (decisión 2026-11-10).
   sigue sin confirmar; sin ese dato no se afirma la causa del
   joystick visible en auto). La decisión R5 y el visto bueno a la
   021 ya quedaron registrados el 2026-12-18 18:55 CST.
-- Revisar la implementación 021 del #35 y, tras los gates, fusionar la
-  fila única #14 → #37 en orden; validar el aterrizaje de
-  `perf/osm-cache-100m` + `fix/osm-overpass-body` dentro del ítem 4.
+- Gate de calle de la ruta oculta del #47 (ver Siguiente paso 1);
+  validar el aterrizaje de `perf/osm-cache-100m` +
+  `fix/osm-overpass-body` si sigue haciendo falta tras el gate.
 - Disposición del #12 resuelta el 2026-12-19: tests D-TIM-1/D-TIM-3
   portados en el tramo #36 y #12 cerrado sin fusionar con nota. Los
   #8, #9, #11 y #19 ya se cerraron sin fusionar el 2026-12-18 con
   nota; no se fusionan en ningún caso.
-- Gate de calle con hoja de veredicto sobre el build ya instalado
-  `014eab2` (el build ya verificó la noche del 19; la caminata del
+- Gate de calle con hoja de veredicto sobre el build del #47 ya
+  instalado (antes `014eab2`) (el build ya verificó la noche del 19; la caminata del
   domingo 20 no dejó veredicto al chequeo 20:30 y se reprograma
   con luz): criterios POCO 5–7 de la 021 y gate del #30 (CAMBIAR
   MODO y avance pasos/avatar a pie); re-caminata de gates
@@ -1124,6 +1105,31 @@ Formato de cada reporte:
   en el lado hacia el punto; si queda bajo HUD, anotar el lado.
 - No probado: PC/POCO de este tramo; causa exacta del tramo largo
   del video (oscilación vs pausa R3) sin el indicador en cuadro.
+
+### 2026-12-26 — segundo agente (Takamura, revista 08:30: docs estado post-fusión)
+- Hecho: corrección de Saul 2026-12-24 14:00 atendida en GPS:
+  README y MAPA dejan de describir la fila #14→#47 como vigente
+  (fusionada por Miguel la noche del 23, `main` `af11432`, 0 PR
+  abiertos) y cuentan el estado real: #47 instalado en POCO el
+  23 20:19 con arranque sin crash, gate de calle de la ruta
+  oculta sin resultado que conste, rumbo frontend tras el gate.
+  Solo documentación (README.md + MAPA.md); ningún archivo de la
+  app tocado. Candado puesto al arrancar y retirado en este
+  cierre, en el mismo PR.
+- Verificado (y cómo): en vivo en GitHub esta mañana — GPS
+  `main` `af11432`, 0 PR abiertos; FotoVenta #11 `5964dd0`,
+  numi-vtuber #4 `8570fbb`/#5 `2d5c712`/#6 `cbf0083`/#7
+  `ebbae68` y biblioteca `main` `fa438e2` sin cambio contra la
+  marca del 2026-12-25 22:55; sin entrada nueva de Saul 08:00 en
+  MAPA-GENERAL al chequeo (su revisión de numi #6/#7 estaba en
+  curso en el canal, por eso no se tocó numi en esta revista) y
+  sin tarjetas de aprobación pendientes al arrancar.
+- Pendiente: gate de calle del #47 y respuestas E1 (Miguel);
+  descripción del repo (Miguel/Saul); revisión de Saul de este
+  tramo en su entrada 14:00; fusión de este PR por Miguel.
+- No probado: nada en PC/POCO en esta revista (solo docs). El
+  gate de calle de la ruta oculta y el disco con Meta >1 km
+  siguen sin probar; el arranque del 23 no los cierra.
 
 ## Notas de revisión
 
